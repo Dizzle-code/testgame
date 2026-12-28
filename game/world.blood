@@ -1,134 +1,135 @@
-namespace aderlass
+namespace herzwacht
 
-pub fn tile(g: Game, c: i32, r: i32) -> u8 {
-    if c < 0 || c >= COLS { return FLESH }
-    if r < 0 || r >= g.rows { return AIR }
-    g.map[(r * COLS + c).to_u64()]
-}
+// Tiles.
+pub const GROUND: u8 = 0
+pub const PATH: u8 = 1
+pub const BONE: u8 = 2
+pub const CORE: u8 = 3
 
-pub fn put(mut g: Game, c: i32, r: i32, t: u8) {
-    if c >= 0 && c < COLS && r >= 0 && r < g.rows { g.map[(r * COLS + c).to_u64()] = t }
-}
-
-pub fn solid(t: u8) -> bool { t != AIR && t != SKIN }
-
-fn spawn(mut g: Game, kind: Kind, c: i32, r: i32) {
-    let base = match kind { .Leech => 2, .Cell => 2, .Antibody => 5, .Eye => 3 }
-    let t = roll(mut g, 100)
-    g.foes.push(Foe {
-        kind, x: (c * TILE + 4).to_f32(), y: (r * TILE + 4).to_f32()
-        vx: if t < 50 { 0.35 } else { -0.35 }, vy: 0.0
-        hp: base + g.stage / 2, t, hurt: 0
-    })
-}
-
-fn flyer(mut g: Game) -> Kind {
-    let k = roll(mut g, 100)
-    if g.stage >= 1 && k < 14 + g.stage * 5 { return .Eye }
-    if k < 40 + g.stage * 8 { return .Antibody }
-    .Cell
-}
-
-/// Carves one stage: winding walls, then a feature every few rows.
-pub fn build_stage(mut g: Game) {
-    g.foes.clear()
-    g.shots.clear()
-    g.pellets.clear()
-    g.gems.clear()
-    g.bits.clear()
-    g.pops.clear()
-    g.boss = no_boss()
-    g.combo = 0
-    g.cam = 0.0
-    g.p.x = 88.0
-    g.p.y = 8.0
-    g.p.vx = 0.0
-    g.p.vy = 1.0
-    g.p.ground = false
-    g.p.ammo = g.p.max_ammo
-    g.p.inv = 60
-    if g.stage == BOSS_STAGE {
-        build_arena(mut g)
-        return
-    }
-    g.rows = 250 + g.stage * 35
-    g.map = Vec.filled<u8>((g.rows * COLS).to_u64(), AIR)
-    let left: i32 = 3
-    let right: i32 = 3
-    for r in 0..g.rows {
-        if r % 2 == 0 {
-            left = mini(5, maxi(1, left + roll(mut g, 3) - 1))
-            right = mini(5, maxi(1, right + roll(mut g, 3) - 1))
-        }
-        for c in 0..left { put(mut g, c, r, FLESH) }
-        for c in 0..right { put(mut g, COLS - 1 - c, r, FLESH) }
-    }
-    let r: i32 = 20
-    while r < g.rows - 12 {
-        feature(mut g, r)
-        r += 5 + roll(mut g, 4)
+/// Waypoints as letter pairs, column then row, from 'a'. A backtick is one tile outside the map.
+pub fn lane(map: i32, n: i32) -> str {
+    match map {
+        0 => "c`ccjcjfcfcijijlel".clone()
+        1 => "k`kdgdgbcbcgigijdjdlil".clone()
+        _ => if n == 0 { "b`bcfcffbfbikiklfl".clone() } else { "k`kcfcffbfbikiklfl".clone() }
     }
 }
 
-fn feature(mut g: Game, r: i32) {
-    let k = roll(mut g, 100)
-    if k < 34 {
-        // A floating clot, often with a crystal in it and a leech on top.
-        let w = 4 + roll(mut g, 5)
-        let c0 = 4 + roll(mut g, COLS - 8 - w + 1)
-        let ore = roll(mut g, w * 2)
-        for i in 0..w {
-            if tile(g, c0 + i, r) == AIR { put(mut g, c0 + i, r, if i == ore { ORE } else { CLOT }) }
+pub fn lanes(map: i32) -> i32 { if map == 2 { 2 } else { 1 } }
+
+/// The heart's center in pixels.
+pub fn core(map: i32) -> (i32, i32) {
+    match map { 0 => (56, 200), 1 => (152, 200), _ => (72, 200) }
+}
+
+fn waypoint(s: str, i: u64) -> (f32, f32) {
+    let c = s.byte(i * 2).to_i32() - 97
+    let r = s.byte(i * 2 + 1).to_i32() - 97
+    ((c * TILE + 8).to_f32(), (r * TILE + 8 + TOP).to_f32())
+}
+
+/// The place `dist` pixels along a lane, and whether the lane has ended there.
+pub fn along(s: str, dist: f32) -> (f32, f32, bool) {
+    let left = dist
+    let (x, y) = waypoint(s, 0)
+    for i in 1..s.len() / 2 {
+        let (nx, ny) = waypoint(s, i)
+        let len = fabs(nx - x) + fabs(ny - y)
+        if left < len {
+            let k = left / len
+            return (x + (nx - x) * k, y + (ny - y) * k, false)
         }
-        if roll(mut g, 100) < 55 + g.stage * 8 { spawn(mut g, .Leech, c0 + w / 2, r - 1) }
-    } else if k < 54 {
-        // A ledge from one wall.
-        let from_left = roll(mut g, 2) == 0
-        let w = 7 + roll(mut g, 3)
-        let t = if roll(mut g, 3) == 0 { SKIN } else { BONE }
-        for i in 0..w {
-            let c = if from_left { i } else { COLS - 1 - i }
-            if tile(g, c, r) == AIR { put(mut g, c, r, t) }
+        left -= len
+        x = nx
+        y = ny
+    }
+    (x, y, true)
+}
+
+pub fn cell(g: Game, c: i32, r: i32) -> u8 {
+    if c < 0 || c >= COLS || r < 0 || r >= ROWS { return BONE }
+    g.grid[(r * COLS + c).to_u64()]
+}
+
+pub fn build_map(mut g: Game, map: i32) {
+    g.map = map
+    g.grid = Vec.filled<u8>((COLS * ROWS).to_u64(), GROUND)
+    for n in 0..lanes(map) {
+        let s = lane(map, n)
+        let d: f32 = 0.0
+        loop {
+            let (x, y, end) = along(s, d)
+            let (c, r) = (fl(x / 16.0), fl((y - 16.0) / 16.0))
+            if r >= 0 { g.grid[(r * COLS + c).to_u64()] = PATH }
+            if end { break }
+            d += 8.0
         }
-        if roll(mut g, 100) < 40 + g.stage * 8 {
-            let c = if from_left { w - 2 } else { COLS + 1 - w }
-            if tile(g, c, r - 1) == AIR { spawn(mut g, .Leech, c, r - 1) }
-        }
-    } else if k < 70 {
-        // A skin stretched between the walls: falls stop here, jumps pass from below.
-        let hole = 5 + roll(mut g, 9)
+    }
+    let (hx, hy) = core(map)
+    for r in 0..ROWS {
         for c in 0..COLS {
-            if tile(g, c, r) == AIR && (c < hole || c > hole + 3) { put(mut g, c, r, SKIN) }
+            let i = (r * COLS + c).to_u64()
+            let (dx, dy) = (c * TILE + 8 - hx, r * TILE + 8 + TOP - hy)
+            if g.grid[i] == GROUND && dx * dx + dy * dy < 300 { g.grid[i] = CORE }
+            else if g.grid[i] == GROUND && hash2(c + map * 17, r + 5) % 13 == 0 { g.grid[i] = BONE }
         }
-        spawn(mut g, flyer(mut g), 6 + roll(mut g, 10), r + 3)
-    } else if k < 82 {
-        // A plug that has to be shot open.
-        for c in 0..COLS {
-            if tile(g, c, r) == AIR { put(mut g, c, r, if roll(mut g, 6) == 0 { ORE } else { CLOT }) }
-        }
-    } else {
-        spawn(mut g, flyer(mut g), 6 + roll(mut g, 10), r)
-    }
-    if roll(mut g, 100) < 34 + g.stage * 9 {
-        spawn(mut g, flyer(mut g), 6 + roll(mut g, 10), r + 2)
     }
 }
 
-/// The heart's chamber: a shaft, then a room with ledges and a floor.
-fn build_arena(mut g: Game) {
-    g.rows = 52
-    g.map = Vec.filled<u8>((g.rows * COLS).to_u64(), AIR)
-    for r in 0..g.rows {
-        let wall: i32 = if r < 16 { 5 } else { if r < 18 { 3 } else { 1 } }
-        for c in 0..COLS {
-            if c < wall || c >= COLS - wall || r >= g.rows - 3 { put(mut g, c, r, FLESH) }
+pub fn post_at(g: Game, c: i32, r: i32) -> i32 {
+    for i in 0..g.posts.len() { if g.posts[i].c == c && g.posts[i].r == r { return i.to_i32() } }
+    -1
+}
+
+pub fn free(g: Game, c: i32, r: i32) -> bool { cell(g, c, r) == GROUND && post_at(g, c, r) < 0 }
+
+// ── Waves ──────────────────────────────────────────────────────────────────
+
+fn group(mut g: Game, kind: Kind, count: i32, start: i32, gap: i32) {
+    let ways = lanes(g.map)
+    for i in 0..count { g.queue.push(Spawn { kind, lane: i % ways, at: start + i * gap }) }
+}
+
+/// Fills the queue for wave `n`, counted from 1. Every fifth wave is armored, every tenth has a vampire.
+pub fn plan_wave(mut g: Game, n: i32) {
+    g.queue.clear()
+    let gap = maxi(16, 46 - n)
+    match n % 5 {
+        1 => {
+            group(mut g, .Leech, 5 + n, 0, gap)
+            if n > 5 { group(mut g, .Tick, n / 4, 120, gap * 3) }
+        }
+        2 => {
+            group(mut g, .Flea, 8 + n * 2, 0, maxi(10, gap / 2))
+            if n > 10 { group(mut g, .Mosquito, n / 2, 200, gap) }
+        }
+        3 => {
+            group(mut g, .Leech, 4 + n, 0, gap)
+            group(mut g, .Flea, 1 + n, 170, gap / 2)
+        }
+        4 => {
+            group(mut g, .Mosquito, 5 + n, 0, gap)
+            group(mut g, .Leech, n, 100, gap)
+        }
+        _ => {
+            group(mut g, .Tick, 2 + n / 2, 0, gap * 2)
+            group(mut g, .Flea, n, 160, gap / 2)
+            if n % 10 == 0 {
+                group(mut g, .Vampire, n / 10, 240, 300)
+                group(mut g, .Mosquito, n / 2, 300, gap)
+            }
         }
     }
-    for i: i32 in 0..4 {
-        put(mut g, 1 + i, 42, SKIN)
-        put(mut g, COLS - 2 - i, 42, SKIN)
-        put(mut g, 1 + i, 34, SKIN)
-        put(mut g, COLS - 2 - i, 34, SKIN)
-    }
-    g.boss = Boss { on: true, x: 88.0, y: 374.0, hp: BOSS_HP, t: 0, hurt: 0, dying: 0 }
+}
+
+/// Armor grows too, so many small hits get weaker over time.
+pub fn armor(kind: Kind, n: i32) -> f32 { foe_stats(kind).armor * (1.0 + (n - 1).to_f32() * 0.08) }
+
+/// How much tougher foes are in wave `n`.
+pub fn toughness(map: i32, n: i32) -> f32 {
+    let k = (n - 1).to_f32()
+    let base = 1.0 + k * 0.13 + k * k * 0.019
+    // Endless waves grow faster and faster.
+    let late = if n > LAST_WAVE { std.f32.pow(1.12, (n - LAST_WAVE).to_f32()) } else { 1.0 }
+    base * late * (1.0 + map.to_f32() * 0.05)
 }

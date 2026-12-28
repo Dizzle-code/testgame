@@ -1,4 +1,4 @@
-namespace aderlass
+namespace herzwacht
 
 pub const HERO_STAND: [str; 12] = [
     "..wwwwww..",
@@ -28,21 +28,6 @@ pub const HERO_RUN: [str; 12] = [
     ".bdd...bb.",
     ".b........",
 ]
-pub const HERO_FALL: [str; 12] = [
-    "r.wwwwww.r",
-    "rwwwwwwwwr",
-    "rwpppppwwr",
-    "rwpeppepwr",
-    "rrppppppRr",
-    ".rRppppRr.",
-    "..ddwwdd..",
-    "..ddRwdd..",
-    "..dddddd..",
-    "..ddd.dd..",
-    "..bb..dd..",
-    "......bb..",
-]
-
 pub const LEECH_A: [str; 7] = [
     "....gggg....",
     "..gggGGggg..",
@@ -61,65 +46,6 @@ pub const LEECH_B: [str; 7] = [
     "GGGGGGGGGReR",
     "..G.G.G.G.G.",
 ]
-pub const CELL_A: [str; 10] = [
-    "...wwwwww...",
-    ".wwwwwwwwww.",
-    ".wwccwwwwsw.",
-    "wwcwwwwwwwsw",
-    "wwwkkwwkkwsw",
-    "wwwkewwekwsw",
-    "wwwwwwwwwwss",
-    ".swwwkkwwss.",
-    ".ssswwwwsss.",
-    "...ssssss...",
-]
-pub const CELL_B: [str; 10] = [
-    "............",
-    "..wwwwwwww..",
-    ".wwccwwwwsw.",
-    "wwcwwwwwwwsw",
-    "wwwkkwwkkwss",
-    "wwwkewwekwss",
-    "wwwwwkkwwwss",
-    "sswwwkkwwsss",
-    ".ssssssssss.",
-    "...s.ss.s...",
-]
-pub const ANTIBODY: [str; 13] = [
-    "......y......",
-    ".y...oyo...y.",
-    "..y...o...y..",
-    "...oRRRRRo...",
-    "...RRooRRR...",
-    ".o.RoRRRRR.o.",
-    "yyoRRkRkRRoyy",
-    ".o.RRkRkRr.o.",
-    "...RRRRRrr...",
-    "...oRRrrro...",
-    "..y...o...y..",
-    ".y...oyo...y.",
-    "......y......",
-]
-pub const EYE: [str; 11] = [
-    "...MMMMM...",
-    ".MMmmmmmMM.",
-    ".MmwwwwwmM.",
-    "MmwwwwwwwmM",
-    "MmwwwwwwwmM",
-    "MmwwwwwwwmM",
-    "MmwwwwwwwmM",
-    "MmswwwwwsmM",
-    ".MmssssswM.",
-    ".MMmmmmmMM.",
-    "..M.MMM.M..",
-]
-pub const DROP: [str; 5] = [
-    "..R..",
-    ".RR..",
-    ".RpR.",
-    "RRRRr",
-    ".Rrr.",
-]
 pub const HEART: [str; 7] = [
     ".RR.RR.",
     "RpRRRRR",
@@ -129,30 +55,116 @@ pub const HEART: [str; 7] = [
     "..RRr..",
     "...r...",
 ]
-
-pub const ICONS: [[str; 9]; 10] = [
-    ["....y....", "....R....", ".........", "..y.y.y..", "..R.R.R..", ".........", ".y..y..y.", ".R..R..R.", "........."],
-    [".........", ".yy.yy.yy", ".yy.yy.yy", ".oo.oo.oo", ".oo.oo.oo", ".oo.oo.oo", ".oo.oo.oo", ".bb.bb.bb", "........."],
-    [".........", ".RR...RR.", "RpRR.RRRR", "RRRRRRRRR", "RRRRwRRRr", ".RRwwwRr.", "..RRwRr..", "...RRr...", "....r...."],
-    ["RRR...RRR", "RRR...RRR", "www...www", "RRR...RRR", "RRR...RRR", "RRRR.RRRR", ".RRRRRRR.", "..RRRRR..", "........."],
-    [".........", "RRRRRRRRR", "RrrrrrrrR", "Rwwr.rwwR", "Rwwr.rwwR", ".ww...ww.", ".w.....w.", ".e.....e.", ".......e."],
-    ["..ddd....", "..ddd....", "..ddd....", "..dddd...", "..dddddd.", "..bbbbbbb", ".........", "y.y.y.y.y", ".o.o.o.o."],
-    [".........", "M.......M", "MM.....MM", "MmM.M.MmM", "MmmMMMmmM", "MmmMmMmmM", "MM.MMM.MM", "M...M...M", "........."],
-    ["....w....", "...www...", "....w....", "gggGwGggg", "....w....", "....w....", "gggGwGggg", "....w....", "....w...."],
-    ["....yyy..", "...yyy...", "..yyy....", ".yyyyyy..", "...yyy...", "..yyy....", ".yyy.....", ".yy......", ".y......."],
-    ["....o....", "...oo....", "..ooo..o.", ".ooyo.oo.", ".oyyooyo.", "ooyyyyyoo", "ooywwyyoo", ".oywwyoo.", "..ooooo.."],
+pub const DROP: [str; 5] = [
+    "..R..",
+    ".RR..",
+    ".RpR.",
+    "RRRRr",
+    ".Rrr.",
+]
+pub const FLEA_A: [str; 6] = [
+    "..ooo...",
+    ".oyyoo..",
+    "ooooooke",
+    ".ooooooo",
+    "k.k..k..",
+    "k..k..k.",
+]
+pub const FLEA_B: [str; 6] = [
+    "..ooo...",
+    ".oyyoo..",
+    "ooooooke",
+    ".ooooooo",
+    ".kk.k.k.",
+    "k...k..k",
+]
+pub const GRUB: [str; 5] = [
+    "..ggg..",
+    ".gGgGg.",
+    "gggggkg",
+    "GGGGGRG",
+    ".G.G.G.",
+]
+pub const TICK_A: [str; 10] = [
+    "..k..k..k...",
+    "...bbbbbb...",
+    "..bswsbbbb..",
+    ".bswsbbbbdb.",
+    ".bsbbbddbbke",
+    ".bbbbbddbbke",
+    ".dbbbbbbbdb.",
+    "..ddbbbbdd..",
+    "...dddddd...",
+    "..k..k..k...",
+]
+pub const TICK_B: [str; 10] = [
+    ".k..k..k....",
+    "...bbbbbb...",
+    "..bswsbbbb..",
+    ".bswsbbbbdb.",
+    ".bsbbbddbbke",
+    ".bbbbbddbbke",
+    ".dbbbbbbbdb.",
+    "..ddbbbbdd..",
+    "...dddddd...",
+    "...k..k..k..",
+]
+pub const MOSQ_A: [str; 9] = [
+    "cc.....cc",
+    "ccc...ccc",
+    ".ccc.ccc.",
+    "..cckcc..",
+    "...ere...",
+    "..kRRRk..",
+    ".k.RrR.k.",
+    "...rrr...",
+    "....w....",
+]
+pub const MOSQ_B: [str; 9] = [
+    ".........",
+    "....k....",
+    "...ere...",
+    ".cckRkcc.",
+    "cccRRRccc",
+    "cc.RrR.cc",
+    "..krrrk..",
+    "....w....",
+    "....w....",
 ]
 
-pub const PERK_NAMES: [str; 10] = [
-    "DREIFACHSCHUSS", "TIEFE KAMMERN", "ZWEITES HERZ", "BLUTMAGNET", "FANGZÄHNE",
-    "BLEISTIEFEL", "FLEDERFLÜGEL", "KNOCHENBRECHER", "SCHNELLFEUER", "BLUTRAUSCH",
+pub const BASE: [str; 6] = [
+    "..ssssssss..",
+    ".sbbbbbbbbs.",
+    "sbbbbbbbbbbd",
+    "dbbbbbbbbbdd",
+    ".dddddddddd.",
+    "..DDDDDDDD..",
 ]
-pub const PERK_LINE1: [str; 10] = [
-    "ZWEI SCHÜSSE MEHR,", "VIER SCHUSS MEHR,", "EIN HERZ MEHR UND", "TROPFEN FLIEGEN DIR", "JEDER ZEHNTE KILL",
-    "TRITTE LÖSEN EINE", "KNOPF HALTEN UND", "SCHÜSSE GEHEN DURCH", "HÖHERE FEUERRATE,", "JEDER TREFFER MACHT",
+pub const TOPS: [[str; 12]; 5] = [
+    [ // Needle
+        ".....ww.....", ".....ww.....", ".....sw.....", "....ssww....", "....ssww....", "...RRRRRR...",
+        "...RpRRRr...", "...RRRRrr...", "....RRrr....", "....RRrr....", "...RRRRrr...", "............",
+    ],
+    [ // Mortar
+        "............", "....kkkk....", "...kDDDDk...", "...ooooyo...", "..oookkooo..", "..oyokkooo..",
+        "..oyooooro..", "..ooooooro..", "...oooorr...", "...ooorrr...", "..oooooorr..", "............",
+    ],
+    [ // Frost
+        ".....cc.....", "....cwcc....", "....cwcC....", "...cwwccC...", ".c.cwcccC.c.", ".ccccwccCcC.",
+        ".cwccwcCccC.", "..cwcwcCcC..", "..ccccCcCC..", "...cccCCC...", "...ccCCCC...", "............",
+    ],
+    [ // Nerve
+        "..y..yy..y..", "...yywwyy...", "...ywwwwy...", "...ywwwwy...", "....ywwy....", ".y...mm...y.",
+        "..m..mm..m..", "...m.mM.m...", "....mmMM....", ".....mM.....", "...mmmMMM...", "............",
+    ],
+    [ // Eye
+        "...MMMMMM...", "..MwwwwwwM..", ".MwwwwwwwwM.", ".MwwCccCwwM.", ".MwwckkcwwM.", ".MwwckkcwwM.",
+        ".MswCccCwsM.", "..MsswwssM..", "...MMMMMM...", "....RRrr....", "...RRRRrr...", "............",
+    ],
 ]
-pub const PERK_LINE2: [str; 10] = [
-    "SCHRÄG ZUR SEITE", "BEVOR DU LANDEN MUSST", "VOLLE HEILUNG", "VON SELBST ZU", "HEILT EIN HERZ",
-    "DRUCKWELLE AUS", "OHNE MUNITION GLEITEN", "GEGNER HINDURCH", "LÄNGER SCHWEBEN", "MEHR SCHADEN",
+pub const TOWER_NAMES: [str; 5] = ["NADEL", "MÖRSER", "KÄLTE", "NERV", "AUGE"]
+pub const TOWER_HINTS: [str; 5] = [
+    "NADEL: SCHNELL, EIN ZIEL", "MÖRSER: FLÄCHE AM BODEN", "KÄLTE: BREMST RUNDUM",
+    "NERV: BLITZ SPRINGT", "AUGE: DURCHBOHRT PANZER",
 ]
-pub const STAGES: [str; 5] = ["HALSSCHLAGADER", "LUNGENFLÜGEL", "MAGENGRUBE", "KNOCHENMARK", "DAS HERZ"]
+pub const MAP_NAMES: [str; 3] = ["AORTA", "LUNGE", "GABELUNG"]

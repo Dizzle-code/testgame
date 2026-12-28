@@ -1,122 +1,171 @@
-namespace aderlass
+namespace herzwacht
 
-fn run_ticks(mut g: Game, keys: u32, n: i32) { for _ in 0..n { tick(mut g, keys) } }
+fn run_ticks(mut g: Game, n: i32) { for _ in 0..n { tick(mut g) } }
 
-test "the action key starts a run" {
-    let g = new_game(7)
-    run_ticks(mut g, 0, 20)
-    tick(mut g, ACT)
-    assert g.phase == .Play
-    assert g.p.hp == 4
+fn tap_tile(mut g: Game, c: i32, r: i32) { tap(mut g, c * TILE + 8, r * TILE + TOP + 8) }
+
+/// A run with one free tile found next to nothing in particular.
+fn spot(g: Game) -> (i32, i32) {
+    for r in 0..ROWS { for c in 0..COLS { if free(g, c, r) { return (c, r) } } }
+    (0, 0)
 }
 
-test "every stage can be left at the bottom or holds the boss" {
-    let g = new_game(99)
-    for stage: i32 in 0..5 {
-        start_run(mut g, stage)
-        if stage == BOSS_STAGE {
-            assert g.boss.on
-            assert solid(tile(g, 11, g.rows - 1))
-        } else {
-            for r in 0..g.rows {
-                // Bone and flesh can't be broken, so some column must stay passable.
-                let open = false
-                for c in 0..COLS { if tile(g, c, r) != FLESH && tile(g, c, r) != BONE { open = true } }
-                assert open
+test "every lane is straight, enters from the top and ends at the heart" {
+    for m in 0..MAPS {
+        let (hx, hy) = core(m)
+        for n in 0..lanes(m) {
+            let s = lane(m, n)
+            let (x0, y0, _) = along(s, 0.0)
+            assert y0 < TOP.to_f32()
+            assert x0 > 0.0 && x0 < W.to_f32()
+            let (x1, y1, end) = along(s, 5000.0)
+            assert end
+            assert dist2(x1, y1, hx.to_f32(), hy.to_f32()) < 24.0 * 24.0
+            for i in 1..s.len() / 2 {
+                assert s.byte(i * 2) == s.byte(i * 2 - 2) || s.byte(i * 2 + 1) == s.byte(i * 2 - 1)
             }
-            assert !solid(tile(g, 11, g.rows - 1))
         }
     }
 }
 
-test "a stomp kills a cell, refills ammo and bounces" {
-    let g = new_game(5)
+test "building costs blood and only works on free ground" {
+    let g = new_game(3)
     start_run(mut g, 0)
-    g.foes.clear()
-    g.p.y = 60.0
-    g.p.vy = 1.0
-    g.p.ammo = 1
-    g.foes.push(Foe { kind: .Cell, x: 88.0, y: 67.0, vx: 0.0, vy: 0.0, hp: 2, t: 0, hurt: 0 })
-    tick(mut g, 0)
+    let (c, r) = spot(g)
+    key(mut g, 1)
+    tap_tile(mut g, 2, 1)
+    assert g.posts.is_empty()
+    tap_tile(mut g, c, r)
+    assert g.posts.len() == 1
+    assert g.blood == 100
+    tap_tile(mut g, c, r)
+    assert g.posts.len() == 1
+}
+
+test "a tower can be upgraded twice and sold" {
+    let g = new_game(3)
+    start_run(mut g, 0)
+    g.blood = 1000
+    let (c, r) = spot(g)
+    key(mut g, 1)
+    tap_tile(mut g, c, r)
+    tap_tile(mut g, c, r)
+    assert g.chosen == 0
+    for _ in 0..5 { key(mut g, K_UPGRADE) }
+    assert g.posts[0].level == 2
+    assert g.blood == 1000 - 40 - 45 - 95
+    key(mut g, K_SELL)
+    assert g.posts.is_empty()
+    assert g.blood == 1000 - 180 + 126
+}
+
+test "too little blood builds nothing" {
+    let g = new_game(3)
+    start_run(mut g, 0)
+    g.blood = 10
+    let (c, r) = spot(g)
+    key(mut g, 5)
+    tap_tile(mut g, c, r)
+    assert g.posts.is_empty()
+    assert g.blood == 10
+}
+
+test "an undefended heart falls" {
+    let g = new_game(3)
+    start_run(mut g, 0)
+    for _ in 0..8 {
+        key(mut g, K_WAVE)
+        run_ticks(mut g, 4000)
+    }
+    assert g.phase == .Lost
+    assert g.lives == 0
+}
+
+test "armor weakens needles but not the eye" {
+    let g = new_game(3)
+    start_run(mut g, 0)
+    g.wave = 1
+    enter(mut g, .Tick, 0, 100.0)
+    wound(mut g, 0, 8.0, false)
+    assert g.foes[0].hp == 67.0
+    wound(mut g, 0, 8.0, true)
+    assert g.foes[0].hp == 59.0
+}
+
+test "a leech splits into two grubs" {
+    let g = new_game(3)
+    start_run(mut g, 0)
+    g.wave = 1
+    enter(mut g, .Leech, 0, 100.0)
+    wound(mut g, 0, 500.0, true)
+    tick(mut g)
+    assert g.foes.len() == 2
+    assert g.foes[0].kind == .Grub
     assert g.kills == 1
-    assert g.p.ammo == g.p.max_ammo
-    assert g.p.vy < 0.0
-    assert g.p.hp == 4
 }
 
-test "an antibody can't be stomped" {
-    let g = new_game(5)
-    start_run(mut g, 0)
-    g.foes.clear()
-    g.p.inv = 0
-    g.p.y = 60.0
-    g.foes.push(Foe { kind: .Antibody, x: 88.0, y: 67.0, vx: 0.0, vy: 0.0, hp: 2, t: 0, hurt: 0 })
-    tick(mut g, 0)
-    assert g.kills == 0
-    assert g.p.hp == 3
-}
-
-test "shots brake the fall and use ammo" {
+test "a cleared wave pays once" {
     let g = new_game(3)
     start_run(mut g, 0)
-    run_ticks(mut g, 0, 15)
-    assert g.p.vy > 1.0
-    tick(mut g, ACT)
-    assert g.p.vy < 0.0
-    assert g.p.ammo == g.p.max_ammo - 1
+    key(mut g, K_WAVE)
+    g.queue.clear()
+    run_ticks(mut g, 5)
+    assert g.blood == 140 + 23
 }
 
-test "landing pays out a combo" {
+test "pause and speed" {
     let g = new_game(3)
     start_run(mut g, 0)
-    g.combo = 6
-    for c in 0..COLS { put(mut g, c, 8, SKIN) }
-    run_ticks(mut g, 0, 60)
-    assert g.p.ground
-    assert g.combo == 0
-    assert g.score >= 180
-}
-
-test "pause freezes the run" {
-    let g = new_game(3)
-    start_run(mut g, 0)
-    tick(mut g, PAUSE)
-    let y = g.p.y
-    run_ticks(mut g, 0, 30)
-    assert g.paused
-    assert g.p.y == y
-    tick(mut g, PAUSE)
-    assert !g.paused
+    key(mut g, K_SPEED)
+    run_ticks(mut g, 10)
+    assert g.ticks == 20
+    key(mut g, K_PAUSE)
+    run_ticks(mut g, 10)
+    assert g.ticks == 20
 }
 
 test "sprites and glyphs have even rows" {
-    for g in GLYPHS { assert g.len() == 25 }
+    for s in GLYPHS { assert s.len() == 25 }
     assert CHARS.len() == GLYPHS.len()
-    for icon in ICONS { for r in icon { assert r.len() == 9 } }
-    for r in HERO_STAND { assert r.len() == 10 }
-    for r in HERO_RUN { assert r.len() == 10 }
-    for r in HERO_FALL { assert r.len() == 10 }
-    for r in LEECH_A { assert r.len() == 12 }
-    for r in LEECH_B { assert r.len() == 12 }
-    for r in CELL_A { assert r.len() == 12 }
-    for r in CELL_B { assert r.len() == 12 }
-    for r in ANTIBODY { assert r.len() == 13 }
-    for r in EYE { assert r.len() == 11 }
+    for top in TOPS { for r in top { assert r.len() == 12 } }
+    for r in BASE { assert r.len() == 12 }
+    for r in TICK_A { assert r.len() == 12 }
+    for r in TICK_B { assert r.len() == 12 }
+    for r in MOSQ_A { assert r.len() == 9 }
+    for r in MOSQ_B { assert r.len() == 9 }
+    for r in FLEA_A { assert r.len() == 8 }
+    for r in FLEA_B { assert r.len() == 8 }
 }
 
-test "all texts fit the screen" {
-    for i in 0..PERKS {
-        assert text_width(PERK_NAMES[i], 1) < W
-        assert text_width(PERK_LINE1[i], 1) < W
-        assert text_width(PERK_LINE2[i], 1) < W
+test "all hints fit the panel" {
+    for s in TOWER_HINTS { assert text_width(s, 1) <= 145 }
+    for s in MAP_NAMES { assert text_width(s, 1) <= 52 }
+}
+
+test "drawing works in every phase and after days" {
+    let g = new_game(3)
+    let fb = Vec.filled<u32>((W * H).to_u64(), 0)
+    g.clock = 200000000
+    draw(g, mut fb)
+    for m in 0..MAPS {
+        start_run(mut g, m)
+        g.wave = 9
+        key(mut g, K_WAVE)
+        run_ticks(mut g, 900)
+        draw(g, mut fb)
     }
-    assert text_width("DU BIST SEHR, SEHR SATT.", 1) < W
+    for phase in [Phase.Lost, Phase.Won] {
+        g.phase = phase
+        g.t = 100
+        draw(g, mut fb)
+    }
+    assert g.clock > 200000000
 }
 
 test "sound stays in range" {
     let g = new_game(3)
     start_run(mut g, 0)
-    let out = Vec.filled<f32>(48000, 0.0)
+    let out = Vec.filled<f32>(24000, 0.0)
     render_audio(mut g, mut out, 48000.0)
     let loud = false
     for s in out {
@@ -124,21 +173,4 @@ test "sound stays in range" {
         if s > 0.05 { loud = true }
     }
     assert loud
-}
-
-test "drawing survives a very long session" {
-    let g = new_game(3)
-    let fb = Vec.filled<u32>((W * H).to_u64(), 0)
-    g.clock = 200000000
-    for stage: i32 in 0..5 {
-        start_run(mut g, stage)
-        run_ticks(mut g, 0, 30)
-        draw(mut g, mut fb)
-    }
-    for phase in [Phase.Title, Phase.Shop, Phase.Dead, Phase.Won] {
-        g.phase = phase
-        g.t = 200
-        draw(mut g, mut fb)
-    }
-    assert g.clock > 200000000
 }

@@ -1,8 +1,8 @@
-/// ADERLASS: a pixel-art shaft faller. Freestanding WebAssembly, no host imports.
+/// HERZWACHT: a pixel-art tower defense. Freestanding WebAssembly, no host imports.
 Package {
-    name: "aderlass"
+    name: "herzwacht"
     src: "."
-    entry: "aderlass.root"
+    entry: "herzwacht.root"
     deps: []
     caps: []
     ffi: Ffi { symbols: ["g_*"] }

@@ -1,29 +1,22 @@
-namespace aderlass
+namespace herzwacht
 
 // Waves: 0 square, 1 narrow pulse, 2 triangle, 3 noise.
 fn voice(mut g: Game, wave: i32, freq: f32, slide: f32, vol: f32, decay: f32, wait: f32) {
-    if g.synth.voices.len() < 28 {
+    if g.synth.voices.len() < 26 {
         g.synth.voices.push(Voice { wave, freq, slide, vol, decay, phase: 0.0, wait, noise: 0x1234567 })
     }
 }
 
 // `slide` is Hz per second, `decay` the seconds to fade out, `wait` a delay in seconds.
-fn sfx_shot(mut g: Game) { voice(mut g, 3, 5200.0, -20000.0, 0.16, 0.10, 0.0); voice(mut g, 0, 520.0, -3400.0, 0.12, 0.09, 0.0) }
-fn sfx_empty(mut g: Game) { voice(mut g, 1, 140.0, 0.0, 0.10, 0.05, 0.0) }
-fn sfx_jump(mut g: Game) { voice(mut g, 0, 210.0, 1300.0, 0.10, 0.12, 0.0) }
-fn sfx_land(mut g: Game) { voice(mut g, 2, 150.0, -500.0, 0.20, 0.08, 0.0); voice(mut g, 1, 880.0, 0.0, 0.05, 0.06, 0.03) }
-fn sfx_hit(mut g: Game) { voice(mut g, 0, 330.0, -1500.0, 0.10, 0.07, 0.0) }
-fn sfx_smash(mut g: Game) { voice(mut g, 3, 1800.0, -5000.0, 0.18, 0.16, 0.0) }
-fn sfx_gem(mut g: Game) {
-    let n = (g.blood % 8).to_f32()
-    voice(mut g, 1, 900.0 + n * 90.0, 900.0, 0.06, 0.08, 0.0)
-}
-fn sfx_kill(mut g: Game) {
-    let f = 300.0 * std.f32.exp2(mini(g.combo, 16).to_f32() / 12.0)
-    voice(mut g, 3, 2600.0, -6000.0, 0.18, 0.18, 0.0)
-    voice(mut g, 0, f, 500.0, 0.12, 0.10, 0.0)
-    voice(mut g, 0, f * 1.5, 500.0, 0.12, 0.14, 0.06)
-}
+fn sfx_needle(mut g: Game) { voice(mut g, 0, 900.0, -4200.0, 0.045, 0.06, 0.0) }
+fn sfx_mortar(mut g: Game) { voice(mut g, 2, 190.0, -700.0, 0.24, 0.16, 0.0) }
+fn sfx_frost(mut g: Game) { voice(mut g, 1, 1500.0, 1400.0, 0.03, 0.14, 0.0) }
+fn sfx_zap(mut g: Game) { voice(mut g, 3, 6000.0, -14000.0, 0.09, 0.12, 0.0); voice(mut g, 0, 240.0, 1800.0, 0.05, 0.08, 0.0) }
+fn sfx_beam(mut g: Game) { voice(mut g, 0, 1400.0, -3200.0, 0.09, 0.30, 0.0) }
+fn sfx_empty(mut g: Game) { voice(mut g, 1, 140.0, 0.0, 0.10, 0.08, 0.0) }
+fn sfx_land(mut g: Game) { voice(mut g, 2, 150.0, -500.0, 0.26, 0.10, 0.0); voice(mut g, 1, 520.0, 0.0, 0.06, 0.06, 0.04) }
+fn sfx_smash(mut g: Game) { voice(mut g, 3, 1500.0, -4000.0, 0.16, 0.20, 0.0) }
+fn sfx_kill(mut g: Game) { voice(mut g, 3, 2600.0, -6000.0, 0.09, 0.12, 0.0); voice(mut g, 0, 330.0, 700.0, 0.05, 0.08, 0.0) }
 fn sfx_hurt(mut g: Game) { voice(mut g, 0, 420.0, -1300.0, 0.24, 0.30, 0.0); voice(mut g, 3, 900.0, -1500.0, 0.24, 0.25, 0.0) }
 fn sfx_die(mut g: Game) {
     voice(mut g, 0, 440.0, -480.0, 0.24, 0.9, 0.0)
@@ -38,13 +31,12 @@ fn sfx_heal(mut g: Game) {
 }
 fn sfx_start(mut g: Game) { voice(mut g, 0, 110.0, 700.0, 0.16, 0.45, 0.0); voice(mut g, 3, 400.0, 3500.0, 0.10, 0.45, 0.0) }
 fn sfx_blip(mut g: Game) { voice(mut g, 1, 660.0, 0.0, 0.09, 0.05, 0.0) }
-fn sfx_spit(mut g: Game) { voice(mut g, 2, 640.0, -2400.0, 0.20, 0.16, 0.0) }
 
 // ── Music: a small step sequencer in harmonic minor ────────────────────────
 
 pub const ROOTS: [i32; 8] = [0, 0, -4, -4, 5, 5, 7, 7]
 pub const THIRDS: [i32; 8] = [3, 3, 4, 4, 3, 3, 4, 4]
-pub const KEYS: [i32; 5] = [0, 3, -2, 5, 2]
+pub const KEYS: [i32; 3] = [0, 3, -2]
 // 99 rests.
 pub const LEAD: [i32; 64] = [
     12, 99, 99, 15, 99, 99, 14, 99, 12, 99, 99, 99, 7, 99, 99, 99,
@@ -58,7 +50,7 @@ fn note(n: i32) -> f32 { 110.0 * std.f32.exp2(n.to_f32() / 12.0) }
 fn beat(mut g: Game) {
     let s = g.synth.step
     g.synth.step = (s + 1) % 256
-    let key = KEYS[mini(g.stage, 4).to_u64()]
+    let key = KEYS[g.map.to_u64()]
     let bar = ((s / 16) % 8).to_u64()
     let q = (s % 16).to_i32()
     let root = ROOTS[bar] + key
@@ -95,7 +87,7 @@ fn beat(mut g: Game) {
 /// Fills `out` with mono samples.
 pub fn render_audio(mut g: Game, mut out: [f32], rate: f32) {
     let dt = 1.0 / rate
-    let bpm: f32 = if g.stage == BOSS_STAGE && g.phase == .Play { 152.0 } else { 126.0 + g.stage.to_f32() * 4.0 }
+    let bpm: f32 = if g.wave > 0 && g.wave % 10 == 0 && g.phase == .Play { 138.0 } else { 116.0 }
     let spacing = 15.0 / bpm
     for i in 0..out.len() {
         g.synth.left -= dt

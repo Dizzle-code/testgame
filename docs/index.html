@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<title>ADERLASS – Sturz ins Herz</title>
-<meta name="description" content="Ein Pixel-Arcade-Spiel, geschrieben in der Programmiersprache Blood.">
+<title>HERZWACHT – Tower Defense</title>
+<meta name="description" content="Ein Pixel-Tower-Defense, geschrieben in der Programmiersprache Blood.">
 <meta name="theme-color" content="#0c0612">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 8' shape-rendering='crispEdges'><path fill='%23e83048' d='M3 0h1v2h1v2h1v3H5v1H2V7H1V4h1V2h1z'/></svg>">
 <style>
@@ -14,7 +14,7 @@
   body { display: flex; flex-direction: column; touch-action: none; user-select: none; -webkit-user-select: none;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   #stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
-  canvas { image-rendering: pixelated; box-shadow: 0 0 80px #50102080; }
+  canvas { image-rendering: pixelated; touch-action: none; box-shadow: 0 0 80px #50102080; }
   #help { position: fixed; left: 24px; bottom: 20px; color: #8478b0; }
   #help b { color: #e8c4c0; font-weight: 600; }
   #tools { position: fixed; top: calc(8px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); display: flex; gap: 6px; }
@@ -22,41 +22,31 @@
   button:focus-visible { outline: 2px solid #ffd860; }
   #tools button { width: 40px; height: 40px; display: grid; place-items: center; }
   svg { width: 20px; height: 20px; fill: currentColor; shape-rendering: crispEdges; }
-  #pad { display: none; height: 128px; padding: 8px 12px 12px; gap: 10px; }
-  #pad button { flex: 1; display: grid; place-items: center; touch-action: none; -webkit-tap-highlight-color: transparent; }
-  #pad button svg { width: 36px; height: 36px; }
-  #pad button.on { background: #a01030; border-color: #e83048; }
-  #pad #act { flex: 1.7; border-color: #a01030; }
-  @media (pointer: coarse) { #pad { display: flex; } #help { display: none; } }
+  /* On narrow screens the buttons get a row of their own below the game. */
+  @media (max-width: 760px) { #tools { position: static; justify-content: center; padding: 6px; } }
   @media (max-width: 1240px) { #help { display: none; } }
   #msg { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; background: #0c0612; }
   #msg[hidden] { display: none; }
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="c" role="img" aria-label="Spielfeld von ADERLASS"></canvas></div>
-<div id="help"><b>A D</b> oder <b>← →</b> laufen<br><b>Leertaste</b> springen, in der Luft schießen<br><b>P</b> Pause, <b>M</b> Ton</div>
+<div id="stage"><canvas id="c" role="img" aria-label="Spielfeld von HERZWACHT"></canvas></div>
+<div id="help"><b>1 – 5</b> Turm wählen, dann klicken<br><b>Leertaste</b> nächste Welle<br><b>U</b> aufwerten, <b>X</b> verkaufen, <b>Esc</b> abbrechen<br><b>F</b> Tempo, <b>P</b> Pause, <b>M</b> Ton</div>
 <div id="tools">
   <button id="mute" aria-label="Ton an oder aus"><svg viewBox="0 0 10 10"><path d="M1 3h2V2h1V1h1v8H4V8H3V7H1z"/><path id="waves" d="M6 3h1v4H6zM8 2h1v6H8z"/></svg></button>
-  <button id="pause" aria-label="Pause"><svg viewBox="0 0 10 10"><path d="M2 1h2v8H2zM6 1h2v8H6z"/></svg></button>
-</div>
-<div id="pad">
-  <button data-key="1" aria-label="Links"><svg viewBox="0 0 10 10"><path d="M6 1h1v8H6V8H5V7H4V6H3V4h1V3h1V2h1z"/></svg></button>
-  <button data-key="2" aria-label="Rechts"><svg viewBox="0 0 10 10"><path d="M3 1h1v1h1v1h1v1h1v2H6v1H5v1H4v1H3z"/></svg></button>
-  <button data-key="4" id="act" aria-label="Springen und schießen"><svg viewBox="0 0 10 10"><path d="M4 1h2v4h2v1H7v1H6v1H4V7H3V6H2V5h2z"/></svg></button>
 </div>
 <div id="msg">Lade …</div>
 <script type="module">
-// Only glue: pixels, samples and keys. The whole game is in aderlass.wasm, built from game/*.blood.
+// Only glue: pixels, samples and keys. The whole game is in herzwacht.wasm, built from game/*.blood.
 const $ = (id) => document.getElementById(id);
 const store = {
-  get(k) { try { return localStorage.getItem('aderlass.' + k); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem('aderlass.' + k, v); } catch { /* private mode */ } },
+  get(k) { try { return localStorage.getItem('herzwacht.' + k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem('herzwacht.' + k, v); } catch { /* private mode */ } },
 };
 
 async function load() {
-  const res = await fetch('aderlass.wasm');
-  if (!res.ok) throw new Error('aderlass.wasm: HTTP ' + res.status);
+  const res = await fetch('herzwacht.wasm');
+  if (!res.ok) throw new Error('herzwacht.wasm: HTTP ' + res.status);
   const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
   instance.exports.__wasm_call_ctors?.();
   return instance.exports;
@@ -68,7 +58,7 @@ function start(e) {
   const CHUNK = 1024;
   const fb = e.blood_alloc(W * H * 4, 16) >>> 0;
   const pcm = e.blood_alloc(CHUNK * 4, 16) >>> 0;
-  e.g_set_best(game, Number(store.get('best')) | 0);
+  for (let m = 0; m < 3; m++) e.g_set_best(game, m, Number(store.get('best' + m)) | 0);
 
   // ── Picture: whole device pixels, so every game pixel is equally large.
   const canvas = $('c'), ctx = canvas.getContext('2d');
@@ -84,47 +74,40 @@ function start(e) {
   addEventListener('resize', fit);
   fit();
 
-  // ── Keys: 1 left, 2 right, 4 action, 8 pause. A short tap still lasts one tick.
-  const KEYS = { ArrowLeft: 1, KeyA: 1, ArrowRight: 2, KeyD: 2, Space: 4, ArrowUp: 4, ArrowDown: 4, KeyW: 4, KeyS: 4, Enter: 4, KeyP: 8, Escape: 8 };
-  const down = new Map();
-  let tapped = 0;
-  const press = (id, bit) => { down.set(id, bit); tapped |= bit; sound(); };
-  addEventListener('keydown', (ev) => {
-    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-    if (ev.code === 'KeyM' && !ev.repeat) return toggleMute();
-    const bit = KEYS[ev.code];
-    if (!bit) return;
-    ev.preventDefault();
-    if (!ev.repeat) press(ev.code, bit);
+  // ── Pointer and keys. The codes match the K_ constants in game/types.blood.
+  const at_ = (ev) => {
+    const r = canvas.getBoundingClientRect();
+    return [Math.floor((ev.clientX - r.left) * W / r.width), Math.floor((ev.clientY - r.top) * H / r.height)];
+  };
+  canvas.addEventListener('pointerdown', (ev) => {
+    if (ev.button > 0) return e.g_key(game, 15);
+    sound();
+    e.g_tap(game, ...at_(ev));
+    // A finger leaves no cursor behind.
+    if (ev.pointerType === 'touch') e.g_hover(game, -1, -1);
   });
-  addEventListener('keyup', (ev) => down.delete(ev.code));
-
-  // Thumbs may slide between the pad's buttons.
-  const pad = $('pad');
-  const padKey = (ev) => Number(document.elementFromPoint(ev.clientX, ev.clientY)?.closest('#pad button')?.dataset.key || 0);
-  const lit = () => { const on = [...down.values()]; for (const b of pad.children) b.classList.toggle('on', on.includes(Number(b.dataset.key))); };
-  pad.addEventListener('pointerdown', (ev) => {
-    ev.preventDefault();
-    pad.setPointerCapture(ev.pointerId);
-    const bit = padKey(ev);
-    if (bit) press(ev.pointerId, bit);
-    lit();
-  });
-  pad.addEventListener('pointermove', (ev) => {
-    if (!pad.hasPointerCapture(ev.pointerId)) return;
-    const bit = padKey(ev);
-    if (bit === (down.get(ev.pointerId) || 0)) return;
-    if (bit) press(ev.pointerId, bit); else down.delete(ev.pointerId);
-    lit();
-  });
-  for (const type of ['pointerup', 'pointercancel']) pad.addEventListener(type, (ev) => { down.delete(ev.pointerId); lit(); });
-  canvas.addEventListener('pointerdown', () => { tapped |= 4; sound(); });
+  canvas.addEventListener('pointermove', (ev) => { if (ev.pointerType !== 'touch') e.g_hover(game, ...at_(ev)); });
+  canvas.addEventListener('pointerleave', () => e.g_hover(game, -1, -1));
   addEventListener('contextmenu', (ev) => ev.preventDefault());
 
-  const autoPause = () => { down.clear(); lit(); if (e.g_info(game, 0) === 1 && !e.g_info(game, 5)) tapped |= 8; };
-  addEventListener('blur', autoPause);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { autoPause(); audio?.suspend(); } else if (!muted) audio?.resume(); });
-  $('pause').onclick = (ev) => { tapped |= 8; ev.currentTarget.blur(); };
+  const KEYS = { Space: 10, Enter: 10, KeyP: 11, KeyF: 12, KeyU: 13, KeyX: 14, Delete: 14, Escape: 15 };
+  for (let i = 1; i <= 5; i++) KEYS['Digit' + i] = KEYS['Numpad' + i] = i;
+  addEventListener('keydown', (ev) => {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
+    if (ev.code === 'KeyM') return toggleMute();
+    const k = KEYS[ev.code];
+    if (!k) return;
+    ev.preventDefault();
+    sound();
+    e.g_key(game, k);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (e.g_info(game, 0) === 1 && !e.g_info(game, 5)) e.g_key(game, 11);
+      audio?.suspend();
+    } else if (!muted) audio?.resume();
+  });
 
   // ── Sound: Blood renders samples, they are queued about 90 ms ahead.
   let audio = null, at = 0, muted = store.get('muted') === '1';
@@ -163,24 +146,24 @@ function start(e) {
 
   // ── Loop: 60 ticks per second, whatever the display does.
   const STEP = 1000 / 60;
-  let last = performance.now(), debt = 0, best = e.g_info(game, 3);
+  let last = performance.now(), debt = 0;
+  const best = [0, 1, 2].map((m) => e.g_info(game, 10 + m));
   function loop(now) {
     try {
       debt = Math.min(debt + now - last, STEP * 5);
       last = now;
       while (debt >= STEP - 0.5) {
-        let keys = tapped;
-        for (const bit of down.values()) keys |= bit;
-        tapped = 0;
-        e.g_tick(game, keys);
+        e.g_tick(game);
         debt -= STEP;
       }
       e.g_draw(game, fb, W * H);
       image.data.set(new Uint8ClampedArray(e.memory.buffer, fb, W * H * 4));
       ctx.putImageData(image, 0, 0);
       pump();
-      const b = e.g_info(game, 3);
-      if (b > best) store.set('best', best = b);
+      for (let m = 0; m < 3; m++) {
+        const b = e.g_info(game, 10 + m);
+        if (b > best[m]) store.set('best' + m, best[m] = b);
+      }
     } catch (err) {
       fail(err);
       return;
@@ -188,7 +171,7 @@ function start(e) {
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
-  window.aderlass = { e, game };
+  window.herzwacht = { e, game };
 }
 
 function fail(err) {

@@ -1,73 +1,53 @@
-namespace aderlass
+namespace herzwacht
 
-pub const W: i32 = 176
-pub const H: i32 = 264
-pub const COLS: i32 = 22
-pub const TILE: i32 = 8
+pub const W: i32 = 192
+pub const H: i32 = 272
+pub const TILE: i32 = 16
+pub const COLS: i32 = 12
+pub const ROWS: i32 = 13
+/// The map starts below the status bar, the panel starts below the map.
+pub const TOP: i32 = 16
+pub const PANEL: i32 = 224
 
-// Input bits, shared with docs/index.html.
-pub const LEFT: u32 = 1
-pub const RIGHT: u32 = 2
-pub const ACT: u32 = 4
-pub const PAUSE: u32 = 8
+pub const LAST_WAVE: i32 = 20
+pub const MAPS: i32 = 3
+pub const TOWERS: i32 = 5
 
-// Tiles.
-pub const AIR: u8 = 0
-pub const FLESH: u8 = 1
-pub const CLOT: u8 = 2
-pub const SKIN: u8 = 3
-pub const BONE: u8 = 4
-pub const ORE: u8 = 5
+// Key codes, shared with docs/index.html. 1 to 5 pick a tower or a map.
+pub const K_WAVE: i32 = 10
+pub const K_PAUSE: i32 = 11
+pub const K_SPEED: i32 = 12
+pub const K_UPGRADE: i32 = 13
+pub const K_SELL: i32 = 14
+pub const K_CANCEL: i32 = 15
 
-// Perks.
-pub const P_SPREAD: u64 = 0
-pub const P_AMMO: u64 = 1
-pub const P_HEART: u64 = 2
-pub const P_MAGNET: u64 = 3
-pub const P_FANG: u64 = 4
-pub const P_BOOTS: u64 = 5
-pub const P_WINGS: u64 = 6
-pub const P_PIERCE: u64 = 7
-pub const P_RAPID: u64 = 8
-pub const P_RAGE: u64 = 9
-pub const PERKS: u64 = 10
+@derive(Copy, Eq) pub enum Phase { Menu, Play, Lost, Won }
+@derive(Copy, Eq) pub enum Kind { Flea, Leech, Grub, Tick, Mosquito, Vampire }
+@derive(Copy, Eq) pub enum Tower { Needle, Mortar, Frost, Nerve, Eye }
 
-pub const BOSS_STAGE: i32 = 4
-pub const BOSS_HP: i32 = 150
-
-@derive(Copy, Eq) pub enum Phase { Title, Play, Shop, Dead, Won }
-
-/// Leeches and cells can be stomped, antibodies can't.
-@derive(Copy, Eq) pub enum Kind { Leech, Cell, Antibody, Eye }
-
-@derive(Copy) pub struct Player {
-    x: f32, y: f32, vx: f32, vy: f32
-    face: i32, ground: bool, jumping: bool
-    hp: i32, max_hp: i32, ammo: i32, max_ammo: i32
-    cool: i32, inv: i32, coyote: i32, buffer: i32, run: f32, flash: i32
-}
+@derive(Copy) pub struct FoeStats { hp: f32, speed: f32, armor: f32, bounty: i32, bite: i32, fly: bool }
+@derive(Copy) pub struct TowerStats { damage: f32, rate: i32, range: f32, extra: f32, cost: i32 }
 
 @derive(Copy) pub struct Foe {
-    kind: Kind, x: f32, y: f32, vx: f32, vy: f32
-    hp: i32, t: i32, hurt: i32
+    kind: Kind, lane: i32, dist: f32, x: f32, y: f32, from_x: f32
+    hp: f32, max: f32, slow: i32, chill: f32, hurt: i32, t: i32
 }
-
-@derive(Copy) pub struct Shot { x: f32, y: f32, vx: f32, vy: f32, life: i32 }
-@derive(Copy) pub struct Gem { x: f32, y: f32, vx: f32, vy: f32, life: i32 }
-@derive(Copy) pub struct Bit { x: f32, y: f32, vx: f32, vy: f32, life: i32, color: u32, heavy: bool }
+@derive(Copy) pub struct Post { tower: Tower, c: i32, r: i32, level: i32, cool: i32, spent: i32, flash: i32 }
+/// A needle flies after its foe, a shell flies to a place.
+@derive(Copy) pub struct Shot {
+    shell: bool, x: f32, y: f32, x0: f32, y0: f32, tx: f32, ty: f32
+    t: i32, span: i32, damage: f32, radius: f32
+}
+@derive(Copy) pub struct Beam { x0: f32, y0: f32, x1: f32, y1: f32, life: i32, zap: bool }
+@derive(Copy) pub struct Ring { x: f32, y: f32, radius: f32, life: i32, color: u32 }
+@derive(Copy) pub struct Bit { x: f32, y: f32, vx: f32, vy: f32, life: i32, color: u32 }
 pub struct Pop { x: f32, y: f32, life: i32, color: u32, text: str }
-
-@derive(Copy) pub struct Boss { on: bool, x: f32, y: f32, hp: i32, t: i32, hurt: i32, dying: i32 }
+@derive(Copy) pub struct Spawn { kind: Kind, lane: i32, at: i32 }
 
 @derive(Copy) pub struct Voice {
     wave: i32, freq: f32, slide: f32, vol: f32, decay: f32, phase: f32, wait: f32, noise: u32
 }
-
-pub struct Synth {
-    voices: Vec<Voice>
-    left: f32
-    step: u32
-}
+pub struct Synth { voices: Vec<Voice>, left: f32, step: u32 }
 
 pub struct Game {
     phase: Phase
@@ -75,59 +55,97 @@ pub struct Game {
     clock: i32
     ticks: i32
     rng: u32
-    prev: u32
     paused: bool
-    stage: i32
-    rows: i32
-    map: Vec<u8>
-    p: Player
+    speed: i32
+    map: i32
+    grid: Vec<u8>
     foes: Vec<Foe>
+    posts: Vec<Post>
     shots: Vec<Shot>
-    pellets: Vec<Shot>
-    gems: Vec<Gem>
+    beams: Vec<Beam>
+    rings: Vec<Ring>
     bits: Vec<Bit>
     pops: Vec<Pop>
-    boss: Boss
-    cam: f32
-    shake: f32
-    stop: i32
-    combo: i32
-    best_combo: i32
+    queue: Vec<Spawn>
+    wave: i32
+    wave_t: i32
+    paid: bool
+    endless: bool
+    lives: i32
+    blood: i32
     kills: i32
     score: i32
-    best: i32
+    best: [i32; 3]
     record: bool
-    blood: i32
-    perks: [i32; 10]
-    offers: [i32; 3]
-    pick: i32
+    shake: f32
+    /// The tower type to build, or -1.
+    build: i32
+    /// The post that is selected, or -1.
+    chosen: i32
+    hover_c: i32
+    hover_r: i32
     synth: Synth
 }
 
-pub fn new_player() -> Player {
-    Player {
-        x: 88.0, y: 20.0, vx: 0.0, vy: 0.0
-        face: 1, ground: false, jumping: false
-        hp: 4, max_hp: 4, ammo: 8, max_ammo: 8
-        cool: 0, inv: 0, coyote: 0, buffer: 0, run: 0.0, flash: 0
+pub fn new_game(seed: u32) -> Game {
+    Game {
+        phase: .Menu, t: 0, clock: 0, ticks: 0, rng: seed | 1
+        paused: false, speed: 1, map: 0
+        grid: Vec.new(), foes: Vec.new(), posts: Vec.new(), shots: Vec.new()
+        beams: Vec.new(), rings: Vec.new(), bits: Vec.new(), pops: Vec.new(), queue: Vec.new()
+        wave: 0, wave_t: 0, paid: true, endless: false
+        lives: 20, blood: 0, kills: 0, score: 0, best: [0; 3], record: false, shake: 0.0
+        build: -1, chosen: -1, hover_c: -1, hover_r: -1
+        synth: Synth { voices: Vec.new(), left: 0.0, step: 0 }
     }
 }
 
-pub fn no_boss() -> Boss { Boss { on: false, x: 0.0, y: 0.0, hp: 0, t: 0, hurt: 0, dying: 0 } }
+pub fn foe_stats(k: Kind) -> FoeStats {
+    match k {
+        .Flea => FoeStats { hp: 16.0, speed: 0.78, armor: 0.0, bounty: 3, bite: 1, fly: false }
+        .Leech => FoeStats { hp: 36.0, speed: 0.42, armor: 0.0, bounty: 5, bite: 1, fly: false }
+        .Grub => FoeStats { hp: 13.0, speed: 0.6, armor: 0.0, bounty: 1, bite: 1, fly: false }
+        .Tick => FoeStats { hp: 70.0, speed: 0.31, armor: 5.0, bounty: 10, bite: 2, fly: false }
+        .Mosquito => FoeStats { hp: 26.0, speed: 0.4, armor: 0.0, bounty: 5, bite: 1, fly: true }
+        .Vampire => FoeStats { hp: 700.0, speed: 0.2, armor: 3.0, bounty: 100, bite: 10, fly: false }
+    }
+}
 
-pub fn new_game(seed: u32) -> Game {
-    Game {
-        phase: .Title, t: 0, clock: 0, ticks: 0
-        rng: seed | 1, prev: 0, paused: false
-        stage: 0, rows: 0, map: Vec.new()
-        p: new_player()
-        foes: Vec.new(), shots: Vec.new(), pellets: Vec.new()
-        gems: Vec.new(), bits: Vec.new(), pops: Vec.new()
-        boss: no_boss()
-        cam: 0.0, shake: 0.0, stop: 0
-        combo: 0, best_combo: 0, kills: 0, score: 0, best: 0, record: false, blood: 0
-        perks: [0; 10], offers: [0, 1, 2], pick: 1
-        synth: Synth { voices: Vec.new(), left: 0.0, step: 0 }
+pub fn tower_of(i: i32) -> Tower {
+    match i { 0 => .Needle, 1 => .Mortar, 2 => .Frost, 3 => .Nerve, _ => .Eye }
+}
+pub fn tower_id(t: Tower) -> u64 {
+    match t { .Needle => 0, .Mortar => 1, .Frost => 2, .Nerve => 3, .Eye => 4 }
+}
+
+/// `extra` is the blast radius, the slowdown or the number of jumps. `cost` buys this level.
+pub fn tower_stats(t: Tower, level: i32) -> TowerStats {
+    match t {
+        .Needle => match level {
+            0 => TowerStats { damage: 8.0, rate: 28, range: 44.0, extra: 0.0, cost: 40 }
+            1 => TowerStats { damage: 13.0, rate: 24, range: 50.0, extra: 0.0, cost: 45 }
+            _ => TowerStats { damage: 21.0, rate: 19, range: 58.0, extra: 0.0, cost: 95 }
+        }
+        .Mortar => match level {
+            0 => TowerStats { damage: 20.0, rate: 95, range: 60.0, extra: 20.0, cost: 75 }
+            1 => TowerStats { damage: 38.0, rate: 88, range: 66.0, extra: 23.0, cost: 80 }
+            _ => TowerStats { damage: 72.0, rate: 78, range: 74.0, extra: 28.0, cost: 160 }
+        }
+        .Frost => match level {
+            0 => TowerStats { damage: 2.0, rate: 45, range: 36.0, extra: 0.6, cost: 60 }
+            1 => TowerStats { damage: 5.0, rate: 42, range: 42.0, extra: 0.5, cost: 55 }
+            _ => TowerStats { damage: 10.0, rate: 38, range: 50.0, extra: 0.4, cost: 110 }
+        }
+        .Nerve => match level {
+            0 => TowerStats { damage: 15.0, rate: 60, range: 42.0, extra: 3.0, cost: 100 }
+            1 => TowerStats { damage: 25.0, rate: 54, range: 47.0, extra: 4.0, cost: 100 }
+            _ => TowerStats { damage: 42.0, rate: 45, range: 54.0, extra: 6.0, cost: 190 }
+        }
+        .Eye => match level {
+            0 => TowerStats { damage: 50.0, rate: 130, range: 90.0, extra: 0.0, cost: 120 }
+            1 => TowerStats { damage: 95.0, rate: 120, range: 104.0, extra: 0.0, cost: 125 }
+            _ => TowerStats { damage: 175.0, rate: 105, range: 122.0, extra: 0.0, cost: 220 }
+        }
     }
 }
 
@@ -142,10 +160,8 @@ pub fn next(mut g: Game) -> u32 {
     g.rng = r
     r
 }
-
 /// A number in `0..n`.
 pub fn roll(mut g: Game, n: i32) -> i32 { (next(mut g) % n.to_u32()).to_i32() }
-
 /// A number in `-1.0..1.0`.
 pub fn jitter(mut g: Game) -> f32 { (next(mut g) % 2001).to_f32() / 1000.0 - 1.0 }
 
@@ -154,7 +170,7 @@ pub fn fabs(x: f32) -> f32 { std.f32.abs(x) }
 pub fn clampf(x: f32, lo: f32, hi: f32) -> f32 { std.f32.max(lo, std.f32.min(hi, x)) }
 pub fn mini(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
 pub fn maxi(a: i32, b: i32) -> i32 { if a > b { a } else { b } }
-pub fn absi(a: i32) -> i32 { if a < 0 { 0 - a } else { a } }
+pub fn dist2(x0: f32, y0: f32, x1: f32, y1: f32) -> f32 { (x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0) }
 
 /// A stable hash of a grid position, for textures.
 @overflow(wrap)

@@ -1,67 +1,78 @@
-// Plays the built game with a bot that looks ahead: node tools/soak.mjs [runs per stage]
-// A sixth worker plays whole runs, blood pacts included.
-// Fails on any trap, and reports how often the bot clears each stage without upgrades.
-// Looking ahead means: copy the module's memory, try each move, put the memory back.
+// Bots play the built game through its taps and keys: node tools/soak.mjs [runs per bot and map]
+// Fails on any trap, and reports how far a careful and a careless player get.
 import { readFileSync } from 'node:fs';
 import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads';
 
 if (isMainThread) {
   const runs = Number(process.argv[2] || 6);
-  const lines = await Promise.all([0, 1, 2, 3, 4, 5].map((stage) => new Promise((ok, bad) => {
-    new Worker(new URL(import.meta.url), { workerData: { stage, runs } }).on('message', ok).on('error', bad);
+  const jobs = ['careful', 'careless', 'needles'].flatMap((bot) => [0, 1, 2].map((map) => ({ bot, map, runs })));
+  const lines = await Promise.all(jobs.map((workerData) => new Promise((ok, bad) => {
+    new Worker(new URL(import.meta.url), { workerData }).on('message', ok).on('error', bad);
   })));
   console.log(lines.join('\n'));
 } else {
-  const { stage, runs } = workerData;
-  const full = stage === 5, limit = 60 * (full ? 400 : 150);
-  const { instance } = await WebAssembly.instantiate(readFileSync(new URL('../docs/aderlass.wasm', import.meta.url)), {});
+  const { bot, map, runs } = workerData;
+  const { instance } = await WebAssembly.instantiate(readFileSync(new URL('../docs/herzwacht.wasm', import.meta.url)), {});
   const e = instance.exports;
   e.__wasm_call_ctors?.();
   const n = e.g_width() * e.g_height();
   const fb = e.blood_alloc(n * 4, 16) >>> 0, pcm = e.blood_alloc(4096, 16) >>> 0;
-  const HOLD = 6, AHEAD = 42, MOVES = [0, 1, 2, 4, 5, 6];
-  let s = 7 + stage;
+  let s = 7 + map;
   const rnd = (k) => (s = (Math.imul(s, 1103515245) + 12345) >>> 0, (s >>> 8) % k);
-  let reached = 0, clear = 0, died = 0, stuck = 0, ticks = 0, kills = 0, hearts = 0;
+  const COST = [40, 75, 60, 100, 120], UP = [[45, 95], [80, 160], [55, 110], [100, 190], [125, 220]];
+  // What the careful bot builds, in order; after that it only upgrades.
+  const PLAN = [0, 0, 1, 2, 0, 3, 1, 4, 2, 3, 0, 4, 1, 3, 4, 3];
+  const waves = [], left = [], times = [];
+  let won = 0;
   for (let run = 0; run < runs; run++) {
-    const g = e.g_new(stage * 1000 + run + 1);
-    e.g_warp(g, full ? 0 : stage);
-    let t = 0;
-    const value = () => {
-      const phase = e.g_info(g, 0);
-      if (phase === 3) return -1e6;
-      if (phase === 2 || phase === 4) return 1e6;
-      return e.g_info(g, 4) * 400 + e.g_info(g, 9) * 15 + (e.g_info(g, 1) === 4 ? -e.g_info(g, 10) * 12 : e.g_info(g, 7)) + rnd(8);
-    };
-    while (t < limit) {
-      if (full && e.g_info(g, 0) === 2) {
-        const side = rnd(3);
-        for (let i = 0; i < 30; i++) e.g_tick(g, i === 5 ? side : i === 29 ? 4 : 0);
-        e.g_draw(g, fb, n);
-        continue;
-      }
-      if (e.g_info(g, 0) !== 1) break;
-      const saved = new Uint8Array(e.memory.buffer).slice();
-      let best = -Infinity, pick = 0;
-      for (const first of MOVES) {
-        for (let i = 0; i < HOLD; i++) e.g_tick(g, first);
-        const then = MOVES[rnd(6)];
-        for (let i = HOLD; i < AHEAD; i++) e.g_tick(g, i < 20 ? then : 0);
-        const v = value();
-        if (v > best) { best = v; pick = first; }
-        const mem = new Uint8Array(e.memory.buffer);
-        mem.fill(0, saved.length);
-        mem.set(saved);
-      }
-      for (let i = 0; i < HOLD; i++, t++) e.g_tick(g, pick);
-      if (rnd(8) === 0) e.g_draw(g, fb, n);
-      if (rnd(4) === 0) e.g_audio(g, pcm, 1024, 48000);
+    const g = e.g_new(run + 1);
+    const info = (k) => e.g_info(g, k);
+    e.g_key(g, map + 1);
+    // Free tiles, best path cover first for the careful bot, near the path at random for the others.
+    const tile = (c, r) => (c < 0 || c > 11 || r < 0 || r > 12 ? 2 : info(100 + r * 12 + c));
+    const spots = [];
+    for (let r = 0; r < 13; r++) for (let c = 0; c < 12; c++) {
+      if (tile(c, r) !== 0) continue;
+      let cover = 0, near = 0;
+      for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) if (tile(c + x, r + y) === 1) { if (x * x + y * y <= 9) cover++; if (x * x + y * y <= 2) near++; }
+      if (near) spots.push({ c, r, v: bot === 'careless' ? rnd(100) : cover + rnd(3) });
     }
-    const phase = e.g_info(g, 0);
-    if (phase === 2 || phase === 4) { clear++; hearts += e.g_info(g, 4); } else if (phase === 3) died++; else stuck++;
-    ticks += t; reached += e.g_info(g, 1) + 1; kills += e.g_info(g, 9);
-    for (let i = 0; i < 90; i++) { e.g_tick(g, i % 30 === 29 ? 4 : 0); if (i % 10 === 0) e.g_draw(g, fb, n); }
+    spots.sort((a, b) => b.v - a.v);
+    const posts = [];
+    let t = 0;
+    while (info(0) === 1 && t < 60 * 60 * 40) {
+      if (t % 30 === 0) {
+        const blood = info(4), kind = bot === 'needles' ? 0 : bot === 'careless' ? (posts.length * 7 + run) % 5 : PLAN[posts.length];
+        const cheap = posts.filter((p) => p.level < 2 && UP[p.kind][p.level] <= blood).sort((a, b) => a.level - b.level)[0];
+        const grow = posts.length >= 4 && posts.length > 2 * posts.filter((p) => p.level).length + 3;
+        if (kind !== undefined && spots.length && !(grow && bot === 'careful') && posts.length < 18) {
+          if (blood >= COST[kind]) {
+            const p = spots.shift();
+            e.g_key(g, 15); e.g_key(g, kind + 1); e.g_tap(g, p.c * 16 + 8, p.r * 16 + 24);
+            if (info(9) !== posts.length + 1) throw new Error('not built');
+            posts.push({ ...p, kind, level: 0 });
+          }
+        } else if (cheap) {
+          e.g_key(g, 15); e.g_tap(g, cheap.c * 16 + 8, cheap.r * 16 + 24); e.g_key(g, 13); e.g_key(g, 15);
+          if (info(4) !== blood - UP[cheap.kind][cheap.level]) throw new Error('not upgraded');
+          cheap.level++;
+        }
+      }
+      if (info(8) && info(6) === 0) e.g_key(g, 10);
+      e.g_tick(g);
+      t++;
+      if (t % 401 === 0) e.g_draw(g, fb, n);
+      if (t % 97 === 0) e.g_audio(g, pcm, 1024, 48000);
+    }
+    if (info(0) === 3) won++;
+    waves.push(info(1)); left.push(info(3)); times.push(t / 3600);
+    // Endless mode has to end one day.
+    if (info(0) === 3 && run === 0) {
+      for (let i = 0; i < 60; i++) e.g_tick(g);
+      e.g_tap(g, 40, 220);
+      for (let i = 0; i < 60 * 60 * 30 && info(0) === 1; i++) { if (info(8) && info(6) === 0) e.g_key(g, 10); e.g_tick(g); }
+      left.push('endless to ' + info(1));
+    }
   }
-  parentPort.postMessage(`${full ? 'whole run' : 'stage ' + (stage + 1)}: ${clear}/${runs} cleared with ${(hearts / Math.max(1, clear)).toFixed(1)} hearts left, ${died} died, ${stuck} out of time, `
-    + `avg ${(ticks / runs / 60).toFixed(0)} s, ${(kills / runs).toFixed(0)} kills${full ? ', average stage reached ' + (reached / runs).toFixed(1) : ''}`);
+  parentPort.postMessage(`${bot.padEnd(8)} map ${map + 1}: won ${won}/${runs}, waves ${waves.join(' ')}, lives ${left.join(' ')}, ${(times.reduce((a, b) => a + b) / runs).toFixed(1)} min`);
 }

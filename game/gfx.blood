@@ -1,4 +1,4 @@
-namespace aderlass
+namespace herzwacht
 
 /// 0xRRGGBB to the little-endian RGBA that a canvas wants.
 pub fn rgb(c: u32) -> u32 {

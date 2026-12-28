@@ -1,145 +1,31 @@
-namespace aderlass
+namespace herzwacht
 
-/// Six colors per stage: back dark, back light, flesh dark, flesh, flesh light, edge.
-pub const PAL: [[u32; 6]; 5] = [
-    [0x1a0614, 0x3a0c24, 0x4a1028, 0x7c1c38, 0xa83048, 0xe86070],
-    [0x0c0c24, 0x1c2048, 0x2c2454, 0x50407c, 0x7c60a0, 0xc8a0d8],
-    [0x0c1408, 0x202c10, 0x34401c, 0x5c6c24, 0x8c9838, 0xd8dc70],
-    [0x140e10, 0x30242c, 0x54424c, 0x8c7474, 0xbca498, 0xf4e8d0],
-    [0x200408, 0x480810, 0x500818, 0x90102c, 0xc82840, 0xff7880],
+/// Per map: ground dark, ground, ground light, vessel edge, vessel, vessel light.
+pub const PAL: [[u32; 6]; 3] = [
+    [0x2a0c20, 0x3a1228, 0x521c38, 0xe86070, 0x74142c, 0x942038],
+    [0x141430, 0x20204a, 0x343468, 0xb890d0, 0x483068, 0x604484],
+    [0x182008, 0x283410, 0x40501c, 0xd8dc70, 0x5c6420, 0x7c8430],
 ]
+fn tone(map: i32, i: u64) -> u32 { rgb(PAL[map.to_u64()][i]) }
 
-fn tone(stage: i32, i: u64) -> u32 { rgb(PAL[mini(stage, 4).to_u64()][i]) }
-
-pub fn draw(mut g: Game, mut fb: [u32]) {
-    match g.phase {
-        .Title => title(g, mut fb)
-        .Shop => shop_view(g, mut fb)
-        .Won => won(g, mut fb)
-        .Play => { scene(g, mut fb); hud(g, mut fb) }
-        .Dead => { scene(g, mut fb); dead(g, mut fb) }
+pub fn draw(g: Game, mut fb: [u32]) {
+    if g.phase == .Menu {
+        menu(g, mut fb)
+        return
     }
-    // A pulsing vignette when one heart is left.
-    if g.phase == .Play && g.p.hp == 1 {
-        let w = 3 + (g.clock / 6) % 4
-        for y in 0..H {
-            for x in 0..w {
-                if bayer(x, y) > x * 4 {
-                    px(mut fb, x, y, rgb(0xc01030))
-                    px(mut fb, W - 1 - x, y, rgb(0xc01030))
-                }
-            }
-        }
-    }
-    // Stages open with an iris.
-    if g.phase == .Play && g.t < 24 {
-        let r = g.t * 9
-        for y in 0..H {
-            for x in 0..W {
-                let (dx, dy) = (x - W / 2, y - 60)
-                if dx * dx + dy * dy > r * r { px(mut fb, x, y, rgb(0x0c0612)) }
-            }
-        }
-    }
+    field(g, mut fb)
+    status(g, mut fb)
+    panel(g, mut fb)
+    if g.phase == .Lost || g.phase == .Won { result(g, mut fb) }
+    if g.phase == .Play && g.t < 14 { iris(mut fb, g.t * 14) }
 }
 
-/// Vessel walls far behind the shaft, with drifting blood cells.
-fn backdrop(mut fb: [u32], stage: i32, scroll: i32, clock: i32) {
-    let dark = tone(stage, 0)
-    let pale = tone(stage, 1)
+fn iris(mut fb: [u32], r: i32) {
     for y in 0..H {
-        let wy = y + scroll / 2
-        let bend = (std.f32.sin(wy.to_f32() * 0.021) * 22.0 + std.f32.sin(wy.to_f32() * 0.047) * 9.0).to_i32()
         for x in 0..W {
-            let d = absi(x - W / 2 - bend)
-            // Dither between the two tones with the distance from the vessel's middle.
-            let v = d / 5 + bayer(x, wy) / 3
-            let vein = absi(d - 46) < 2 || (absi(x + bend * 2 - 30) < 1)
-            fb[(y * W + x).to_u64()] = if vein || (v > 5 && v < 11) { pale } else { dark }
+            let (dx, dy) = (x - W / 2, y - H / 2)
+            if dx * dx + dy * dy > r * r { px(mut fb, x, y, rgb(0x0c0612)) }
         }
-    }
-    for i: i32 in 0..18 {
-        let h = hash2(i, 7)
-        let deep = 2 + (h % 3).to_i32()
-        let span = H + 24
-        let y = ((h % 4096).to_i32() + clock / deep - scroll / deep) % span
-        if y < 0 { y += span }
-        let sway = (std.f32.sin((clock + i * 60).to_f32() * 0.02) * 5.0).to_i32()
-        let x = 14 + ((h >> 12) % 148).to_i32() + sway
-        rect(mut fb, x + 1, y - 14, 5, 5, tone(stage, 2))
-        rect(mut fb, x, y - 13, 7, 3, tone(stage, 2))
-        rect(mut fb, x + 2, y - 12, 3, 1, pale)
-    }
-}
-
-fn tiles(g: Game, mut fb: [u32], cam: i32, ox: i32) {
-    let r = cam / TILE - 1
-    let last = r + H / TILE + 3
-    while r <= last {
-        for c in 0..COLS {
-            let t = tile(g, c, r)
-            if t != AIR { one_tile(g, mut fb, t, c, r, c * TILE + ox, r * TILE - cam) }
-        }
-        r += 1
-    }
-}
-
-fn one_tile(g: Game, mut fb: [u32], t: u8, c: i32, r: i32, x: i32, y: i32) {
-    let h = hash2(c, r)
-    let k = rgb(0x0c0612)
-    if t == FLESH {
-        rect(mut fb, x, y, 8, 8, tone(g.stage, 2))
-        // Lumps, deeper in the wall they get rarer.
-        let inner = tile(g, c - 1, r) == FLESH && tile(g, c + 1, r) == FLESH
-        let (u, v) = ((h % 5).to_i32(), ((h >> 4) % 5).to_i32())
-        if !inner || h % 3 == 0 {
-            rect(mut fb, x + u, y + v, 3, 3, tone(g.stage, 3))
-            px(mut fb, x + u, y + v, tone(g.stage, 4))
-        }
-        if h % 11 == 0 { rect(mut fb, x + 2, y + 1, 1, 6, tone(g.stage, 1)) }
-        let left_open = c < COLS / 2 && tile(g, c + 1, r) != FLESH
-        let right_open = c >= COLS / 2 && tile(g, c - 1, r) != FLESH
-        if left_open { rect(mut fb, x + 5, y, 2, 8, tone(g.stage, 4)); rect(mut fb, x + 7, y, 1, 8, tone(g.stage, 5)) }
-        if right_open { rect(mut fb, x + 1, y, 2, 8, tone(g.stage, 4)); rect(mut fb, x, y, 1, 8, tone(g.stage, 5)) }
-        if tile(g, c, r - 1) != FLESH && r > 0 { rect(mut fb, x, y, 8, 2, tone(g.stage, 4)); rect(mut fb, x, y, 8, 1, tone(g.stage, 5)) }
-        if tile(g, c, r + 1) != FLESH && r < g.rows - 1 { rect(mut fb, x, y + 7, 8, 1, tone(g.stage, 4)) }
-    } else if t == CLOT {
-        rect(mut fb, x, y, 8, 8, k)
-        rect(mut fb, x, y, 7, 7, rgb(0x902040))
-        rect(mut fb, x, y, 7, 2, rgb(0xd04860))
-        rect(mut fb, x + (h % 4).to_i32() + 1, y + 4, 2, 2, rgb(0x601030))
-    } else if t == ORE {
-        rect(mut fb, x, y, 8, 8, k)
-        rect(mut fb, x, y, 7, 7, rgb(0x903020))
-        rect(mut fb, x + 1, y + 2, 5, 3, rgb(0xf08030))
-        rect(mut fb, x + 2, y + 1, 3, 5, rgb(0xffd860))
-        if (g.clock / 8 + c * 3) % 9 == 0 { rect(mut fb, x + 3, y + 2, 1, 3, rgb(0xffffff)) }
-    } else if t == SKIN {
-        rect(mut fb, x, y, 8, 1, rgb(0xf0a0b0))
-        rect(mut fb, x, y + 1, 8, 1, rgb(0xb05070))
-        px(mut fb, x + (h % 8).to_i32(), y + 2, rgb(0x803050))
-        px(mut fb, x + ((h >> 5) % 8).to_i32(), y + 3, rgb(0x803050))
-    } else {
-        rect(mut fb, x, y, 8, 8, rgb(0x8c7c84))
-        rect(mut fb, x, y, 8, 3, rgb(0xe8dcd0))
-        rect(mut fb, x, y, 8, 1, rgb(0xffffff))
-        rect(mut fb, x, y + 7, 8, 1, k)
-        if h % 3 == 0 { rect(mut fb, x + 3, y + 3, 1, 3, rgb(0x54424c)) }
-    }
-}
-
-fn hero_view(g: Game, mut fb: [u32], x: i32, y: i32) {
-    let p = g.p
-    let flip = p.face < 0
-    let flat: u32 = if p.inv > 88 { rgb(0xffffff) } else { 0 }
-    if p.ground && fabs(p.vx) < 0.3 { blit(mut fb, HERO_STAND, x - 5, y - 7, flip, flat, 1) }
-    else if p.ground && fl(p.run) % 2 == 0 { blit(mut fb, HERO_STAND, x - 5, y - 7, flip, flat, 1) }
-    else if p.ground { blit(mut fb, HERO_RUN, x - 5, y - 7, flip, flat, 1) }
-    else { blit(mut fb, HERO_FALL, x - 5, y - 7, flip, flat, 1) }
-    if p.flash > 0 {
-        let c = if p.flash > 2 { rgb(0xffffff) } else { rgb(0xffd860) }
-        rect(mut fb, x - 1, y + 5, 3, 7, c)
-        rect(mut fb, x - 3, y + 6, 7, 3, c)
     }
 }
 
@@ -185,203 +71,315 @@ fn pulse(clock: i32, period: i32) -> f32 {
     0.0
 }
 
-fn scene(g: Game, mut fb: [u32]) {
-    let s = g.shake
-    let kick = g.clock % 35 * 7919
-    let ox = (s * ((kick % 7).to_f32() - 3.0) / 3.0).to_i32()
-    let cam = maxi(0, fl(g.cam) + (s * ((kick % 5).to_f32() - 2.0) / 2.0).to_i32())
-    backdrop(mut fb, g.stage, cam, g.clock)
-    tiles(g, mut fb, cam, ox)
-    let (hx, hy) = (fl(g.p.x) + ox, fl(g.p.y) - cam)
-    let glow: i32 = if g.p.flash > 0 { 190 } else { 150 }
-    if g.stage != BOSS_STAGE { light(mut fb, hx, hy + 24, glow) }
+fn wet(t: u8) -> bool { t == PATH }
 
-    if g.boss.on && g.boss.dying < 165 {
-        let b = g.boss
-        // It swells and trembles before a volley.
-        let near = b.t % boss_beat(g) - boss_beat(g) + 32
-        let swell = if near > 0 { near.to_f32() * 0.12 } else { 0.0 }
-        let size = 24.0 + swell + pulse(g.clock, if b.hp * 2 < BOSS_HP { 40 } else { 60 }) * 3.0
-        let shake: i32 = if b.dying > 0 || near > 0 { g.clock % 3 - 1 } else { 0 }
-        heart(mut fb, fl(b.x) + ox + shake, fl(b.y) - cam, size, g.clock, b.hurt > 3 || b.dying % 10 > 6)
-    }
-    for d in g.gems {
-        if d.life > 80 || d.life % 6 < 3 { blit(mut fb, DROP, fl(d.x) - 2 + ox, fl(d.y) - 2 - cam, false, 0, 1) }
-    }
-    for f in g.foes { foe_view(f, mut fb, fl(f.x) + ox, fl(f.y) - cam) }
-    for q in g.pellets {
-        let (x, y) = (fl(q.x) + ox, fl(q.y) - cam)
-        let on = q.life % 8 < 4
-        rect(mut fb, x - 2, y - 1, 5, 3, rgb(if on { 0xff40a0 } else { 0xffd860 }))
-        rect(mut fb, x - 1, y - 2, 3, 5, rgb(if on { 0xff40a0 } else { 0xffd860 }))
-        rect(mut fb, x, y, 1, 1, rgb(0xffffff))
-    }
-    for q in g.shots {
-        let (x, y) = (fl(q.x) + ox, fl(q.y) - cam)
-        rect(mut fb, x - 1, y - 6, 3, 9, rgb(0xf04860))
-        rect(mut fb, x, y - 4, 1, 8, rgb(0xffffff))
-    }
-    for b in g.bits {
-        let size: i32 = if b.life > 14 { 2 } else { 1 }
-        rect(mut fb, fl(b.x) + ox, fl(b.y) - cam, size, size, b.color)
-    }
-    if g.phase == .Play && (g.p.inv == 0 || g.p.inv > 88 || g.clock % 6 < 3) { hero_view(g, mut fb, hx, hy) }
-    for p in g.pops { label(mut fb, p.text, maxi(24, mini(W - 24, fl(p.x))), fl(p.y) - cam, p.color, 1) }
-}
-
-fn foe_view(f: Foe, mut fb: [u32], x: i32, y: i32) {
-    let flat: u32 = if f.hurt > 2 { rgb(0xffffff) } else { 0 }
-    let step = (f.t / 12) % 2 == 0
-    match f.kind {
-        .Leech => {
-            if step { blit(mut fb, LEECH_A, x - 6, y - 3, f.vx < 0.0, flat, 1) }
-            else { blit(mut fb, LEECH_B, x - 6, y - 3, f.vx < 0.0, flat, 1) }
+fn ground(g: Game, mut fb: [u32], c: i32, r: i32) {
+    let (x, y) = (c * TILE, r * TILE + TOP)
+    let t = cell(g, c, r)
+    let h = hash2(c, r)
+    if wet(t) {
+        rect(mut fb, x, y, 16, 16, tone(g.map, 4))
+        // Blood runs through the vessels.
+        for i: i32 in 0..3 {
+            let k = hash2(c * 3 + i, r)
+            let along = ((k % 16).to_i32() + g.clock / 6) % 16
+            let across = ((k >> 6) % 12).to_i32() + 2
+            rect(mut fb, x + across, y + along, 2, 1, tone(g.map, 5))
         }
-        .Cell => {
-            if step { blit(mut fb, CELL_A, x - 6, y - 5, false, flat, 1) }
-            else { blit(mut fb, CELL_B, x - 6, y - 5, false, flat, 1) }
-        }
-        .Antibody => blit(mut fb, ANTIBODY, x - 6, y - 6 + (f.t / 16) % 2, step, flat, 1)
-        .Eye => {
-            blit(mut fb, EYE, x - 5, y - 5, false, flat, 1)
-            // The pupil widens before it spits.
-            let wide = f.t % 130 > 100
-            let c = rgb(if wide { 0xff2040 } else { 0x0c0612 })
-            let dx: i32 = if f.vx > 0.1 { 1 } else { if f.vx < -0.1 { -1 } else { 0 } }
-            if flat == 0 { rect(mut fb, x - 1 + dx, y - 1, 3, 3, c); px(mut fb, x - 1 + dx, y - 1, rgb(0xffffff)) }
-        }
+        let edge = tone(g.map, 3)
+        let deep = tone(g.map, 0)
+        if !wet(cell(g, c, r - 1)) && r > 0 { rect(mut fb, x, y, 16, 1, edge); rect(mut fb, x, y + 1, 16, 2, deep) }
+        if !wet(cell(g, c, r + 1)) { rect(mut fb, x, y + 15, 16, 1, edge) }
+        if !wet(cell(g, c - 1, r)) { rect(mut fb, x, y, 1, 16, edge); rect(mut fb, x + 1, y, 1, 16, deep) }
+        if !wet(cell(g, c + 1, r)) { rect(mut fb, x + 15, y, 1, 16, edge) }
+        return
     }
-}
-
-fn hud(g: Game, mut fb: [u32]) {
-    for i in 0..g.p.max_hp {
-        let flat: u32 = if i < g.p.hp { 0 } else { rgb(0x3c3040) }
-        blit(mut fb, HEART, 4 + i * 9, 4, false, flat, 1)
-    }
-    // Blood meter: full means a heart.
-    rect(mut fb, 4, 13, 52, 4, rgb(0x0c0612))
-    rect(mut fb, 5, 14, g.blood, 2, rgb(0xe83048))
-    let score = "${g.score}"
-    label(mut fb, score, W / 2 + 4, 5, rgb(0xf4f0ff), 1)
-
-    // Ammo, bottom to top along the right edge.
-    let n = g.p.max_ammo
-    let step: i32 = if n > 16 { 4 } else { 6 }
-    for i in 0..n {
-        let c: u32 = if i >= g.p.ammo { 0x3c3040 } else { if g.p.ammo <= 2 { 0xff4040 } else { 0xffd860 } }
-        rect(mut fb, W - 8, H - 10 - i * step, 5, step - 1, rgb(0x0c0612))
-        rect(mut fb, W - 7, H - 10 - i * step, 4, step - 2, rgb(c))
-    }
-
-    if g.combo >= 3 {
-        let c = if (g.clock / 5) % 2 == 0 { rgb(0xffd860) } else { rgb(0xf4f0ff) }
-        label(mut fb, "${g.combo} X", W / 2, 20, c, 2)
-    }
-    if g.boss.on && g.boss.t > 0 && g.boss.dying == 0 {
-        rect(mut fb, 20, H - 12, 136, 6, rgb(0x0c0612))
-        rect(mut fb, 21, H - 11, g.boss.hp * 134 / BOSS_HP, 4, rgb(0xe83048))
-        rect(mut fb, 21, H - 11, g.boss.hp * 134 / BOSS_HP, 1, rgb(0xffa0a8))
-    } else if !g.boss.on {
-        // Depth, along the left edge.
-        let at = clampf(g.p.y / (g.rows * TILE).to_f32(), 0.0, 1.0)
-        rect(mut fb, 3, H - 92, 2, 86, rgb(0x0c0612))
-        rect(mut fb, 2, H - 92 + (at * 82.0).to_i32(), 4, 4, rgb(0xe83048))
-    }
-    if g.t < 130 {
-        let n = g.stage + 1
-        label(mut fb, "EBENE $n", W / 2, 48, rgb(0xe83048), 1)
-        label(mut fb, STAGES[g.stage.to_u64()], W / 2, 60, rgb(0xf4f0ff), 1)
-    }
-    if g.paused {
-        for y in 0..H { for x in 0..W { if (x + y) % 2 == 0 { px(mut fb, x, y, rgb(0x0c0612)) } } }
-        label(mut fb, "PAUSE", W / 2, 118, rgb(0xf4f0ff), 3)
-    }
-}
-
-fn blink(g: Game) -> bool { (g.t / 24) % 2 == 0 }
-
-fn title(g: Game, mut fb: [u32]) {
-    backdrop(mut fb, 0, g.clock * 3, g.clock)
-    let size = 34.0 + pulse(g.clock, 62) * 4.0
-    heart(mut fb, W / 2, 130, size, g.clock, false)
-    light(mut fb, W / 2, 128, 150)
-    // The logo bleeds.
-    let x0 = (W - text_width("ADERLASS", 3)) / 2
-    label(mut fb, "ADERLASS", W / 2, 34, rgb(0x501020), 3)
-    label(mut fb, "ADERLASS", W / 2, 32, rgb(0xe83048), 3)
-    for i: i32 in 0..16 {
-        let h = hash2(i, 3)
-        let x = x0 + (h % 140).to_i32()
-        let len = (g.clock / 4 + (h >> 8).to_i32() % 90) % 90
-        let on = (h >> 4) % 4 == 0
-        if on || i < 6 {
-            rect(mut fb, x, 46, 2, mini(len / 3, 16), rgb(0xe83048))
-            if len > 48 { rect(mut fb, x, 46 + (len - 48) * 2, 2, 3, rgb(0xe83048)) }
-        }
-    }
-    label(mut fb, "STURZ INS HERZ", W / 2, 20, rgb(0xe8c4c0), 1)
-    let bob = (std.f32.sin(g.clock.to_f32() * 0.07) * 5.0).to_i32()
-    blit(mut fb, HERO_FALL, W / 2 - 10, 178 + bob, (g.clock / 70) % 2 == 0, 0, 2)
-    if blink(g) { label(mut fb, "SPRINGEN ZUM STARTEN", W / 2, 222, rgb(0xffd860), 1) }
-    if g.best > 0 { label(mut fb, "REKORD ${g.best}", W / 2, 236, rgb(0xf4f0ff), 1) }
-    label(mut fb, "GESCHRIEBEN IN BLOOD", W / 2, 252, rgb(0x8478b0), 1)
-}
-
-fn shop_view(g: Game, mut fb: [u32]) {
-    backdrop(mut fb, g.stage, g.clock, g.clock)
-    light(mut fb, W / 2, 110, 110)
-    label(mut fb, "BLUTPAKT", W / 2, 28, rgb(0xe83048), 2)
-    label(mut fb, "WÄHLE EINE GABE", W / 2, 50, rgb(0xe8c4c0), 1)
+    rect(mut fb, x, y, 16, 16, tone(g.map, if (c + r) % 2 == 0 { 1 } else { 0 }))
     for i: i32 in 0..3 {
-        let on = i == g.pick
-        let x = 10 + i * 54
-        let y: i32 = if on { 76 } else { 82 }
-        rect(mut fb, x, y, 48, 54, rgb(if on { 0x3a0c24 } else { 0x140a18 }))
-        frame(mut fb, x, y, 48, 54, rgb(if on { 0xffd860 } else { 0x584060 }))
-        let k = g.offers[i.to_u64()].to_u64()
-        blit(mut fb, ICONS[k], x + 10, y + 13, false, 0, 3)
+        let k = hash2(c * 5 + i, r * 3 + 1)
+        let (u, v) = ((k % 13).to_i32(), ((k >> 5) % 13).to_i32())
+        rect(mut fb, x + u + 1, y + v + 1, 2, 1, tone(g.map, 2))
     }
-    let k = g.offers[g.pick.to_u64()].to_u64()
-    label(mut fb, PERK_NAMES[k], W / 2, 150, rgb(0xffd860), 1)
-    label(mut fb, PERK_LINE1[k], W / 2, 168, rgb(0xf4f0ff), 1)
-    label(mut fb, PERK_LINE2[k], W / 2, 180, rgb(0xf4f0ff), 1)
-    for i in 0..g.p.max_hp {
-        let flat: u32 = if i < g.p.hp { 0 } else { rgb(0x3c3040) }
-        blit(mut fb, HEART, W / 2 - g.p.max_hp * 9 / 2 + i * 9, 206, false, flat, 1)
+    if t == BONE {
+        let k = rgb(0x0c0612)
+        let tall = 3 + (h % 4).to_i32()
+        rect(mut fb, x + 2, y + 12, 12, 2, k)
+        rect(mut fb, x + 3, y + 8 - tall / 2, 3, 5 + tall / 2, rgb(0xbca498))
+        rect(mut fb, x + 3, y + 7 - tall / 2, 2, 2, rgb(0xf4e8d0))
+        rect(mut fb, x + 7, y + 6 - tall, 3, 7 + tall, rgb(0xd8c8b0))
+        rect(mut fb, x + 7, y + 5 - tall, 2, 3, rgb(0xffffff))
+        rect(mut fb, x + 11, y + 8, 2, 5, rgb(0x8c7474))
     }
-    label(mut fb, "${g.score}", W / 2, 220, rgb(0xf4f0ff), 1)
-    if g.t > 25 && blink(g) { label(mut fb, "SPRINGEN ZUM NEHMEN", W / 2, 242, rgb(0xe8c4c0), 1) }
 }
 
-fn stats(g: Game, mut fb: [u32], y: i32) {
-    let secs = g.ticks / 60
-    let (m, s) = (secs / 60, secs % 60)
-    let pad = if s < 10 { "0" } else { "" }
-    label(mut fb, "${g.score}", W / 2, y, rgb(0xffd860), 2)
-    if g.record { if blink(g) { label(mut fb, "NEUER REKORD!", W / 2, y + 16, rgb(0x58ff90), 1) } }
-    else { label(mut fb, "REKORD ${g.best}", W / 2, y + 16, rgb(0x8478b0), 1) }
-    label(mut fb, "KILLS ${g.kills}", W / 2, y + 34, rgb(0xf4f0ff), 1)
-    label(mut fb, "BESTE COMBO ${g.best_combo}", W / 2, y + 46, rgb(0xf4f0ff), 1)
-    label(mut fb, "ZEIT $m:$pad$s", W / 2, y + 58, rgb(0xf4f0ff), 1)
+fn circle(mut fb: [u32], cx: i32, cy: i32, radius: f32, c: u32, dotted: bool) {
+    let n = (radius * 7.0).to_i32()
+    for i in 0..n {
+        if !dotted || i % 6 < 3 {
+            let (s, k) = std.f32.sin_cos(i.to_f32() * 6.2832 / n.to_f32())
+            let y = fl(cy.to_f32() + s * radius)
+            if y >= TOP && y < PANEL { px(mut fb, fl(cx.to_f32() + k * radius), y, c) }
+        }
+    }
 }
 
-fn dead(g: Game, mut fb: [u32]) {
-    if g.t < 30 { return }
-    light(mut fb, W / 2, H / 2, 40)
-    label(mut fb, "AUSGEBLUTET", W / 2, 56, rgb(0xe83048), 2)
-    label(mut fb, STAGES[g.stage.to_u64()], W / 2, 80, rgb(0xe8c4c0), 1)
-    stats(g, mut fb, 104)
-    if g.t > 50 && blink(g) { label(mut fb, "SPRINGEN: NOCHMAL", W / 2, 196, rgb(0xffd860), 1) }
+fn line(mut fb: [u32], x0: f32, y0: f32, x1: f32, y1: f32, wide: i32, c: u32) {
+    let n = std.f32.max(1.0, std.f32.max(fabs(x1 - x0), fabs(y1 - y0)))
+    for i in 0..=(n.to_i32()) {
+        let k = i.to_f32() / n
+        rect(mut fb, fl(x0 + (x1 - x0) * k) - wide / 2, fl(y0 + (y1 - y0) * k) - wide / 2, wide, wide, c)
+    }
 }
 
-fn won(g: Game, mut fb: [u32]) {
-    backdrop(mut fb, 1, 0 - g.t, g.clock)
-    light(mut fb, W / 2, 90, 130)
-    label(mut fb, "DER TITAN", W / 2, 24, rgb(0xf4f0ff), 2)
-    label(mut fb, "IST LEER", W / 2, 42, rgb(0xe83048), 2)
-    let y = maxi(76, 200 - g.t)
-    blit(mut fb, HERO_FALL, W / 2 - 15, y, false, 0, 3)
-    label(mut fb, "DU BIST SEHR, SEHR SATT.", W / 2, 128, rgb(0xe8c4c0), 1)
-    stats(g, mut fb, 148)
-    if g.t > 120 && blink(g) { label(mut fb, "SPRINGEN: TITEL", W / 2, 232, rgb(0xffd860), 1) }
+/// A zigzag between two points that flickers with the clock.
+fn bolt(mut fb: [u32], b: Beam, clock: i32) {
+    let (x, y) = (b.x0, b.y0)
+    for i: i32 in 1..6 {
+        let k = i.to_f32() / 5.0
+        let h = hash2(clock / 2 + i, fl(b.x1))
+        let off = if i == 5 { 0.0 } else { (h % 9).to_f32() - 4.0 }
+        let nx = b.x0 + (b.x1 - b.x0) * k + off
+        let ny = b.y0 + (b.y1 - b.y0) * k - off * 0.7
+        line(mut fb, x, y, nx, ny, 3, rgb(0xd060c8))
+        line(mut fb, x, y, nx, ny, 1, rgb(0xffffff))
+        x = nx
+        y = ny
+    }
+}
+
+fn tower_view(mut fb: [u32], tower: u64, x: i32, y: i32, level: i32, flash: i32, flat: u32) {
+    blit(mut fb, BASE, x + 2, y + 10, false, flat, 1)
+    let kick: i32 = if flash > 4 { 1 } else { 0 }
+    blit(mut fb, TOPS[tower], x + 2, y + 1 + kick, false, flat, 1)
+    for i in 0..level { rect(mut fb, x + 5 + i * 4, y + 13, 2, 2, rgb(0xffd860)) }
+}
+
+fn field(g: Game, mut fb: [u32]) {
+    for r in 0..ROWS { for c in 0..COLS { ground(g, mut fb, c, r) } }
+    let (hx, hy) = core(g.map)
+
+    // The place to build on, and ranges.
+    if g.build >= 0 && g.phase == .Play {
+        for r in 0..ROWS {
+            for c in 0..COLS {
+                if free(g, c, r) { px(mut fb, c * TILE + 7, r * TILE + TOP + 7, rgb(0xe8c4c0)); px(mut fb, c * TILE + 8, r * TILE + TOP + 8, rgb(0xe8c4c0)) }
+            }
+        }
+        if g.hover_c >= 0 {
+            let (x, y) = (g.hover_c * TILE, g.hover_r * TILE + TOP)
+            let ok = free(g, g.hover_c, g.hover_r)
+            let c = rgb(if ok { 0x58ff90 } else { 0xff4040 })
+            frame(mut fb, x, y, 16, 16, c)
+            if ok {
+                tower_view(mut fb, g.build.to_u64(), x, y, 0, 0, 0)
+                circle(mut fb, x + 8, y + 8, tower_stats(tower_of(g.build), 0).range, c, true)
+            }
+        }
+    }
+
+    // The heart shrinks a little with every life lost.
+    let calm: i32 = if g.lives < 7 { 34 } else { 60 }
+    let size = 11.0 + g.lives.to_f32() * 0.15 + pulse(g.clock, calm) * 2.0
+    let tremble: i32 = if g.shake > 2.0 { g.clock % 3 - 1 } else { 0 }
+    if g.phase != .Lost { heart(mut fb, hx + tremble, hy, size, g.clock, g.shake > 5.0) }
+
+    for p in g.posts {
+        rect(mut fb, p.c * TILE + 3, p.r * TILE + TOP + 14, 11, 2, tone(g.map, 0))
+        tower_view(mut fb, tower_id(p.tower), p.c * TILE, p.r * TILE + TOP, p.level, p.flash, 0)
+    }
+    for f in g.foes { if !foe_stats(f.kind).fly { foe_view(f, mut fb) } }
+    for f in g.foes { if foe_stats(f.kind).fly { foe_view(f, mut fb) } }
+
+    for s in g.shots {
+        let (x, y) = (fl(s.x), fl(s.y))
+        if s.shell {
+            let k = s.t.to_f32() / s.span.to_f32()
+            let up = (k * (1.0 - k) * 88.0).to_i32()
+            rect(mut fb, x - 2, y, 4, 2, rgb(0x0c0612))
+            rect(mut fb, x - 2, y - up - 2, 5, 5, rgb(0xf08030))
+            rect(mut fb, x - 1, y - up - 2, 2, 2, rgb(0xffd860))
+        } else {
+            line(mut fb, s.x - (s.x - s.x0) * 1.2, s.y - (s.y - s.y0) * 1.2, s.x, s.y, 1, rgb(0xe83048))
+            rect(mut fb, x - 1, y - 1, 2, 2, rgb(0xffffff))
+        }
+    }
+    for b in g.beams {
+        if b.zap { bolt(mut fb, b, g.clock) } else {
+            if b.life > 5 { line(mut fb, b.x0, b.y0, b.x1, b.y1, 3, rgb(0x2878a8)) }
+            line(mut fb, b.x0, b.y0, b.x1, b.y1, 1, rgb(if b.life > 5 { 0xffffff } else { 0x70d8e8 }))
+        }
+    }
+    for q in g.rings { circle(mut fb, fl(q.x), fl(q.y), q.radius * (1.0 - q.life.to_f32() / 20.0) + 1.0, q.color, false) }
+    for b in g.bits {
+        let size: i32 = if b.life > 12 { 2 } else { 1 }
+        rect(mut fb, fl(b.x), fl(b.y), size, size, b.color)
+    }
+    if g.chosen >= 0 {
+        let p = g.posts[g.chosen.to_u64()]
+        let (x, y) = (p.c * TILE, p.r * TILE + TOP)
+        frame(mut fb, x, y, 16, 16, rgb(0xffd860))
+        circle(mut fb, x + 8, y + 8, tower_stats(p.tower, p.level).range, rgb(0xffd860), true)
+    }
+    for p in g.pops {
+        let half = text_width(p.text, 1) / 2 + 3
+        label(mut fb, p.text, maxi(half, mini(W - half, fl(p.x))), fl(p.y), p.color, 1)
+    }
+    if g.phase == .Play && g.wave == 0 && g.t > 20 && (g.clock / 30) % 4 != 0 {
+        label(mut fb, "BAUE TÜRME NEBEN DIE ADER,", W / 2, 118, rgb(0xf4f0ff), 1)
+        label(mut fb, "DANN STARTE DIE WELLE.", W / 2, 130, rgb(0xf4f0ff), 1)
+    }
+    if g.paused { label(mut fb, "PAUSE", W / 2, 112, rgb(0xf4f0ff), 3) }
+}
+
+fn foe_view(f: Foe, mut fb: [u32]) {
+    if f.y < 8.0 { return }
+    let (x, y) = (fl(f.x), fl(f.y))
+    let flat: u32 = if f.hurt > 2 { rgb(0xffffff) } else { if f.slow > 0 && f.t % 6 < 2 { rgb(0x70d8e8) } else { 0 } }
+    let step = (f.t / 8) % 2 == 0
+    match f.kind {
+        .Flea => {
+            let hop: i32 = if step { 0 } else { 3 }
+            blit(mut fb, if step { FLEA_A } else { FLEA_B }, x - 4, y - 3 - hop, false, flat, 1)
+        }
+        .Leech => blit(mut fb, if step { LEECH_A } else { LEECH_B }, x - 6, y - 4, false, flat, 1)
+        .Grub => blit(mut fb, GRUB, x - 3, y - (if step { 2 } else { 3 }), false, flat, 1)
+        .Tick => blit(mut fb, if step { TICK_A } else { TICK_B }, x - 6, y - 5, false, flat, 1)
+        .Mosquito => {
+            rect(mut fb, x - 2, y + 8, 5, 1, rgb(0x0c0612))
+            blit(mut fb, if f.t % 6 < 3 { MOSQ_A } else { MOSQ_B }, x - 4, y - 5, false, flat, 1)
+        }
+        .Vampire => blit(mut fb, if step { HERO_STAND } else { HERO_RUN }, x - 10, y - 16, false, flat, 2)
+    }
+    if f.hp < f.max {
+        let wide: i32 = if f.kind == .Vampire { 22 } else { 10 }
+        let top = if f.kind == .Vampire { y - 20 } else { y - 9 }
+        rect(mut fb, x - wide / 2 - 1, top, wide + 2, 3, rgb(0x0c0612))
+        rect(mut fb, x - wide / 2, top + 1, maxi(1, (f.hp / f.max * wide.to_f32()).to_i32()), 1, rgb(0x58ff90))
+    }
+}
+
+fn status(g: Game, mut fb: [u32]) {
+    rect(mut fb, 0, 0, W, TOP, rgb(0x0c0612))
+    blit(mut fb, HEART, 4, 5, false, 0, 1)
+    text(mut fb, "${g.lives}", 14, 6, rgb(if g.lives < 7 { 0xff4060 } else { 0xf4f0ff }), 1)
+    blit(mut fb, DROP, 38, 6, false, 0, 1)
+    text(mut fb, "${g.blood}", 46, 6, rgb(0xffd860), 1)
+    let goal = if g.endless { "" } else { "/$LAST_WAVE" }
+    text(mut fb, "WELLE ${g.wave}$goal", 82, 6, rgb(0xe8c4c0), 1)
+    text(mut fb, "${g.speed}X", 158, 6, rgb(if g.speed > 1 { 0x58ff90 } else { 0xb8b0d0 }), 1)
+    if g.paused { for i: i32 in 0..4 { rect(mut fb, 180 + i, 5 + i, 1, 7 - i * 2, rgb(0x58ff90)) } }
+    else { rect(mut fb, 180, 5, 2, 7, rgb(0xb8b0d0)); rect(mut fb, 184, 5, 2, 7, rgb(0xb8b0d0)) }
+}
+
+fn panel(g: Game, mut fb: [u32]) {
+    rect(mut fb, 0, PANEL, W, H - PANEL, rgb(0x140a18))
+    rect(mut fb, 0, PANEL, W, 1, rgb(0x584060))
+    if g.chosen >= 0 {
+        let p = g.posts[g.chosen.to_u64()]
+        let id = tower_id(p.tower)
+        let level = p.level + 1
+        text(mut fb, "${TOWER_NAMES[id]} STUFE $level", 4, PANEL + 5, rgb(0xffd860), 1)
+        let cost = upgrade_cost(p)
+        let can = cost > 0 && g.blood >= cost
+        rect(mut fb, 3, 238, 67, 31, rgb(if can { 0x1c4030 } else { 0x24182c }))
+        frame(mut fb, 3, 238, 67, 31, rgb(if can { 0x58c878 } else { 0x584060 }))
+        text(mut fb, "AUFWERTEN", 10, 245, rgb(0xf4f0ff), 1)
+        if cost > 0 { text(mut fb, "$cost", 29, 257, rgb(if can { 0xffd860 } else { 0xff4060 }), 1) }
+        else { text(mut fb, "MAXIMUM", 16, 257, rgb(0x8478b0), 1) }
+        rect(mut fb, 74, 238, 72, 31, rgb(0x401828))
+        frame(mut fb, 74, 238, 72, 31, rgb(0xa01030))
+        text(mut fb, "VERKAUFEN", 84, 245, rgb(0xf4f0ff), 1)
+        text(mut fb, "+${refund(p)}", 99, 257, rgb(0xffd860), 1)
+    } else {
+        if g.build >= 0 { text(mut fb, TOWER_HINTS[g.build.to_u64()], 4, PANEL + 5, rgb(0xf4f0ff), 1) }
+        else { text(mut fb, "PUNKTE ${g.score}", 4, PANEL + 5, rgb(0x8478b0), 1) }
+        for i in 0..TOWERS {
+            let cost = tower_stats(tower_of(i), 0).cost
+            let on = g.build == i
+            let can = g.blood >= cost
+            let x = 2 + i * 29
+            rect(mut fb, x + 1, 238, 27, 31, rgb(if on { 0x4a1028 } else { 0x24182c }))
+            frame(mut fb, x + 1, 238, 27, 31, rgb(if on { 0xffd860 } else { 0x584060 }))
+            tower_view(mut fb, i.to_u64(), x + 6, 241, 0, 0, if can { 0 } else { rgb(0x4a4058) })
+            let price = "$cost"
+            text(mut fb, price, x + 15 - text_width(price, 1) / 2, 260, rgb(if can { 0xffd860 } else { 0x8c5068 }), 1)
+        }
+    }
+    let ready = can_call(g)
+    let glow = ready && g.foes.is_empty() && (g.clock / 20) % 2 == 0
+    rect(mut fb, 150, 228, 39, 41, rgb(if ready { 0xa01030 } else { 0x24182c }))
+    frame(mut fb, 150, 228, 39, 41, rgb(if glow { 0xffd860 } else { if ready { 0xe83048 } else { 0x584060 } }))
+    let c = rgb(if ready { 0xffffff } else { 0x584060 })
+    text(mut fb, "WELLE", 155, 235, c, 1)
+    for i: i32 in 0..8 { rect(mut fb, 165 + i, 246 + i, 2, 15 - i * 2, c) }
+}
+
+fn button(mut fb: [u32], x: i32, y: i32, w: i32, h: i32, s: str, c: u32) {
+    rect(mut fb, x, y, w, h, rgb(0x24182c))
+    frame(mut fb, x, y, w, h, rgb(c))
+    text(mut fb, s, x + (w - text_width(s, 1)) / 2, y + (h - 5) / 2, rgb(0xf4f0ff), 1)
+}
+
+fn result(g: Game, mut fb: [u32]) {
+    if g.t < 25 { return }
+    for i in 0..fb.len() { fb[i] = dim(fb[i], 4) }
+    let won = g.phase == .Won
+    label(mut fb, if won { "DAS HERZ" } else { "AUSGESAUGT" }, W / 2, 52, rgb(if won { 0x58ff90 } else { 0xe83048 }), 3 - (if won { 0 } else { 1 }))
+    if won { label(mut fb, "SCHLÄGT WEITER", W / 2, 76, rgb(0xf4f0ff), 1) }
+    else { label(mut fb, "DAS HERZ STEHT STILL", W / 2, 76, rgb(0xe8c4c0), 1) }
+    label(mut fb, "${g.score}", W / 2, 104, rgb(0xffd860), 3)
+    if g.record { label(mut fb, "NEUER REKORD!", W / 2, 128, rgb(0x58ff90), 1) }
+    else { label(mut fb, "REKORD ${g.best[g.map.to_u64()]}", W / 2, 128, rgb(0x8478b0), 1) }
+    label(mut fb, "WELLE ${g.wave}", W / 2, 150, rgb(0xf4f0ff), 1)
+    label(mut fb, "BLUTSAUGER ERLEGT: ${g.kills}", W / 2, 164, rgb(0xf4f0ff), 1)
+    button(mut fb, 14, 208, 78, 24, if won { "ENDLOS WEITER" } else { "NOCHMAL" }, 0xe83048)
+    button(mut fb, 100, 208, 78, 24, "KARTEN", 0x8478b0)
+}
+
+fn menu(g: Game, mut fb: [u32]) {
+    for y in 0..H {
+        let bend = (std.f32.sin((y + g.clock / 2).to_f32() * 0.024) * 26.0).to_i32()
+        for x in 0..W {
+            let d = x - W / 2 - bend
+            let v = (if d < 0 { 0 - d } else { d }) / 6 + bayer(x, y) / 3
+            fb[(y * W + x).to_u64()] = rgb(if v > 5 && v < 12 { 0x3a0c24 } else { 0x1a0614 })
+        }
+    }
+    heart(mut fb, W / 2, 72, 27.0 + pulse(g.clock, 62) * 4.0, g.clock, false)
+    label(mut fb, "HERZWACHT", W / 2, 16, rgb(0x501020), 3)
+    label(mut fb, "HERZWACHT", W / 2, 14, rgb(0xe83048), 3)
+    label(mut fb, "WÄHLE EINE KARTE", W / 2, 105, rgb(0xe8c4c0), 1)
+    for m in 0..MAPS {
+        let x = 6 + m * 62
+        let on = g.hover_c >= 0 && g.hover_c * TILE + 8 >= x && g.hover_c * TILE + 8 < x + 56 && g.hover_r >= 6 && g.hover_r < 12
+        rect(mut fb, x, 116, 56, 82, rgb(0x140a18))
+        frame(mut fb, x, 116, 56, 82, rgb(if on { 0xffd860 } else { 0x584060 }))
+        rect(mut fb, x + 4, 120, 48, 52, tone(m, 1))
+        for n in 0..lanes(m) {
+            let s = lane(m, n)
+            let d: f32 = 16.0
+            loop {
+                let (px0, py0, end) = along(s, d)
+                rect(mut fb, x + 3 + fl(px0) / 4, 119 + (fl(py0) - TOP) / 4, 3, 3, tone(m, 3))
+                if end { break }
+                d += 4.0
+            }
+        }
+        let (hx, hy) = core(m)
+        rect(mut fb, x + 1 + hx / 4, 117 + (hy - TOP) / 4, 6, 6, rgb(0xff2040))
+        label(mut fb, MAP_NAMES[m.to_u64()], x + 28, 177, rgb(0xf4f0ff), 1)
+        let best = g.best[m.to_u64()]
+        label(mut fb, if best > 0 { "$best" } else { "-" }, x + 28, 187, rgb(0xffd860), 1)
+    }
+    // A parade of guests.
+    let walk = g.clock / 2 % 300 - 50
+    let step = (g.clock / 8) % 2 == 0
+    blit(mut fb, if step { FLEA_A } else { FLEA_B }, walk + 40, 218, false, 0, 1)
+    blit(mut fb, if step { LEECH_A } else { LEECH_B }, walk + 20, 217, false, 0, 1)
+    blit(mut fb, if step { TICK_A } else { TICK_B }, walk, 214, false, 0, 1)
+    blit(mut fb, if step { HERO_STAND } else { HERO_RUN }, walk - 24, 212, false, 0, 1)
+    rect(mut fb, 0, 224, W, 1, rgb(0x584060))
+    label(mut fb, "BESCHÜTZE DAS HERZ VOR", W / 2, 234, rgb(0xb8b0d0), 1)
+    label(mut fb, "DEN BLUTSAUGERN!", W / 2, 245, rgb(0xb8b0d0), 1)
+    label(mut fb, "GESCHRIEBEN IN BLOOD", W / 2, 262, rgb(0x8478b0), 1)
 }

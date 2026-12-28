@@ -1,19 +1,29 @@
 /// The WebAssembly surface. The game lives in a `std.hot` box behind an opaque handle, and the
 /// page owns the pixel and sample buffers.
-namespace aderlass
+namespace herzwacht
 
 @export("g_new") pub fn g_new(seed: u32) -> u64 { std.hot.box_new<Game>(new_game(seed)) }
 
 @export("g_width") pub fn g_width() -> i32 { W }
 @export("g_height") pub fn g_height() -> i32 { H }
 
-@export("g_tick") pub fn g_tick(h: u64, keys: u32) {
-    std.hot.with_box_mut<Game, ()>(h) { mut g => tick(mut g, keys) }
+@export("g_tick") pub fn g_tick(h: u64) { std.hot.with_box_mut<Game, ()>(h) { mut g => tick(mut g) } }
+
+/// A click or tap at a game pixel.
+@export("g_tap") pub fn g_tap(h: u64, x: i32, y: i32) {
+    if x < 0 || x >= W || y < 0 || y >= H { return }
+    std.hot.with_box_mut<Game, ()>(h) { mut g => tap(mut g, x, y) }
 }
+
+@export("g_hover") pub fn g_hover(h: u64, x: i32, y: i32) {
+    std.hot.with_box_mut<Game, ()>(h) { mut g => hover(mut g, x, y) }
+}
+
+@export("g_key") pub fn g_key(h: u64, k: i32) { std.hot.with_box_mut<Game, ()>(h) { mut g => key(mut g, k) } }
 
 @export("g_draw") pub fn g_draw(h: u64, mut fb: [u32]) {
     let g = std.hot.box_take<Game>(h)
-    draw(mut g, mut fb)
+    draw(g, mut fb)
     std.hot.box_put<Game>(h, move g)
 }
 
@@ -23,31 +33,31 @@ namespace aderlass
     std.hot.box_put<Game>(h, move g)
 }
 
-/// Restores the stored record.
-@export("g_set_best") pub fn g_set_best(h: u64, best: i32) {
-    std.hot.with_box_mut<Game, ()>(h) { mut g => { g.best = maxi(0, best) } }
+/// Restores a map's stored record.
+@export("g_set_best") pub fn g_set_best(h: u64, map: i32, best: i32) {
+    if map < 0 || map >= MAPS { return }
+    std.hot.with_box_mut<Game, ()>(h) { mut g => { g.best[map.to_u64()] = maxi(0, best) } }
 }
 
-/// Starts a run at a stage, for the browser tests.
-@export("g_warp") pub fn g_warp(h: u64, stage: i32) {
-    std.hot.with_box_mut<Game, ()>(h) { mut g => start_run(mut g, mini(BOSS_STAGE, maxi(0, stage))) }
-}
-
-/// Reads one number: 0 phase, 1 stage, 2 score, 3 best, 4 hearts, 5 paused, 6 x, 7 y, 8 foes, 9 kills, 10 boss hp.
+/// Reads one number: 0 phase, 1 wave, 2 score, 3 lives, 4 blood, 5 paused, 6 foes, 7 kills,
+/// 8 whether a wave can start, 9 posts, 10 to 12 records, from 100 the map's tiles.
 @export("g_info") pub fn g_info(h: u64, what: i32) -> i32 {
     std.hot.with_box_mut<Game, i32>(h) { mut g =>
         match what {
-            0 => match g.phase { .Title => 0, .Play => 1, .Shop => 2, .Dead => 3, .Won => 4 }
-            1 => g.stage
+            0 => match g.phase { .Menu => 0, .Play => 1, .Lost => 2, .Won => 3 }
+            1 => g.wave
             2 => g.score
-            3 => g.best
-            4 => g.p.hp
+            3 => g.lives
+            4 => g.blood
             5 => if g.paused { 1 } else { 0 }
-            6 => fl(g.p.x)
-            7 => fl(g.p.y)
-            8 => g.foes.len().to_i32()
-            9 => g.kills
-            _ => g.boss.hp
+            6 => g.foes.len().to_i32()
+            7 => g.kills
+            8 => if can_call(g) { 1 } else { 0 }
+            9 => g.posts.len().to_i32()
+            10 => g.best[0]
+            11 => g.best[1]
+            12 => g.best[2]
+            _ => if what >= 100 && !g.grid.is_empty() { cell(g, (what - 100) % COLS, (what - 100) / COLS).to_i32() } else { -1 }
         }
     }
 }
@@ -58,11 +68,13 @@ namespace aderlass
         let h = g_new(1)
         let fb: [u32; 1] = [0]
         let out: [f32; 1] = [0.0]
-        g_tick(h, 0)
+        g_tick(h)
+        g_tap(h, 0, 0)
+        g_hover(h, 0, 0)
+        g_key(h, 1)
         g_draw(h, mut fb)
         g_audio(h, mut out, 48000.0)
-        g_set_best(h, 0)
-        g_warp(h, 0)
+        g_set_best(h, 0, 0)
         let _ = g_info(h, g_width() + g_height())
     }
     flag
