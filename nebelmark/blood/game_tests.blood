@@ -1,0 +1,153 @@
+namespace nebelmark
+
+fn run_ticks(mut g: Game, n: i32) { for _ in 0..n { tick(mut g) } }
+
+/// A place where a building of this kind may stand.
+fn place_for(g: Game, p: i32, kind: i32) -> (i32, i32) {
+    let (hx, hy) = start_of(p)
+    for y in (hy - 12)..(hy + 12) { for x in (hx - 12)..(hx + 12) { if can_place(g, p, kind, x, y) { return (x, y) } } }
+    (0, 0)
+}
+
+fn people_only(mut g: Game) { for i in 0..8u64 { g.players[i].human = true } }
+
+test "every village has all goods and a way to every other one" {
+    for seed in 1..5u32 {
+        let g = new_game(seed * 7919, 8, 1)
+        for p: i32 in 0..8 {
+            for kind in [LUMBER, QUARRY, MINE, FARM] {
+                let (x, _) = place_for(g, p, kind)
+                assert x > 0
+            }
+        }
+        let (x, y) = start_of(0)
+        let f = field_to(mut g, 0, open_tile(g, 0, x, y + 4))
+        for p: i32 in 1..8 {
+            let (sx, sy) = start_of(p)
+            let from = open_tile(g, 0, sx, sy + 3)
+            assert g.fields[f].dist[from.to_u64()] < 1000000
+        }
+    }
+}
+
+test "building costs goods, takes time and earns" {
+    let g = new_game(5, 2, 1)
+    people_only(mut g)
+    let (x, y) = place_for(g, 0, LUMBER)
+    command(mut g, 0, [C_BUILD, LUMBER, x, y])
+    assert g.players[0].res[WOOD] == 180
+    assert g.players[0].pop == 4
+    run_ticks(mut g, 161)
+    let before = g.players[0].res[WOOD]
+    run_ticks(mut g, 400)
+    assert g.players[0].res[WOOD] > before + 10
+}
+
+test "nobody can use strange buildings or send strange soldiers" {
+    let g = new_game(5, 2, 1)
+    people_only(mut g)
+    let foe = g.players[1].hall
+    command(mut g, 0, [C_DEMOLISH, foe])
+    command(mut g, 0, [C_TRAIN, foe, SPEAR])
+    let at_ = -1i32
+    for i in 0..g.units.len() { if g.units[i].owner == 1 { at_ = i.to_i32() } }
+    command(mut g, 0, [C_MOVE, MARCH, 100, 100, 0, at_])
+    assert g.buildings[foe.to_u64()].on
+    assert g.units[at_.to_u64()].goal == -1
+}
+
+test "broken commands do no harm" {
+    let g = new_game(5, 3, 1)
+    for a: i32 in -2..11 {
+        for b in [-2147483647i32, -1, 0, 3, 99999, 2147483647] {
+            command(mut g, 0, [a])
+            command(mut g, 0, [a, b])
+            command(mut g, 1, [a, b, b])
+            command(mut g, 0, [a, 2, b, b])
+            command(mut g, 2, [a, 2, b, 5, b, b, 1])
+            command(mut g, 9, [a, b, b, b, b, b, b])
+            command(mut g, -1, [a, b, b])
+        }
+    }
+    run_ticks(mut g, 50)
+    assert g.tick == 50
+}
+
+test "soldiers walk to the other village" {
+    let g = new_game(11, 2, 1)
+    people_only(mut g)
+    let s = add_unit(mut g, 0, RIDER, 63 * ONE + 128, 198 * ONE + 128)
+    g.units[s.to_u64()].hp = 100000
+    let (x, y) = start_of(1)
+    command(mut g, 0, [C_MOVE, RETREAT, x, y + 5, 0, s])
+    run_ticks(mut g, 2400)
+    let u: Unit = g.units[s.to_u64()]
+    assert absi(u.x / ONE - x) < 6 && absi(u.y / ONE - y - 5) < 6
+}
+
+test "spears beat riders of the same price" {
+    let g = new_game(3, 2, 1)
+    people_only(mut g)
+    for i in 0..g.units.len() { g.units[i].on = false }
+    let (x, y) = start_of(0)
+    // Far from both halls, on the road field.
+    for i: i32 in 0..6 { let _ = add_unit(mut g, 0, SPEAR, 128 * ONE + i * 200, 124 * ONE) }
+    for i: i32 in 0..3 { let _ = add_unit(mut g, 1, RIDER, 128 * ONE + i * 300, 126 * ONE) }
+    run_ticks(mut g, 600)
+    let (a, b): (i32, i32) = (0, 0)
+    for u in g.units { if u.on && u.owner == 0 { a += 1 }; if u.on && u.owner == 1 { b += 1 } }
+    assert x > 0 && y > 0
+    assert b == 0
+    assert a >= 2
+}
+
+test "a village without a hall is out and the last one wins" {
+    let g = new_game(3, 2, 1)
+    people_only(mut g)
+    for i in 0..g.units.len() { if g.units[i].owner == 1 { g.units[i].on = false } }
+    g.buildings[g.players[1].hall.to_u64()].hp = 5
+    let (x, y) = start_of(1)
+    let s = add_unit(mut g, 0, SWORD, x * ONE, (y + 3) * ONE)
+    command(mut g, 0, [C_MOVE, MARCH, x, y, -1 - g.players[1].hall, s])
+    run_ticks(mut g, 200)
+    assert !g.players[1].alive
+    assert g.winner == 0
+}
+
+test "walls stop strangers but not their owner" {
+    let g = new_game(3, 2, 1)
+    let _ = add_building(mut g, 0, WALL, 130, 130, true)
+    assert toll(g, 0, at(130, 130)) == 2
+    assert toll(g, 1, at(130, 130)) == 90
+    assert open_to(g, 0, 130 * ONE, 130 * ONE)
+    assert !open_to(g, 1, 130 * ONE, 130 * ONE)
+}
+
+test "the same commands give the same world" {
+    let a = new_game(77, 4, 2)
+    let b = new_game(77, 4, 2)
+    for i: i32 in 0..1500 {
+        if i == 100 { command(mut a, -1, [C_CONTROL, 0, 1]); command(mut b, -1, [C_CONTROL, 0, 1]) }
+        tick(mut a)
+        tick(mut b)
+    }
+    assert fingerprint(a) == fingerprint(b)
+}
+
+test "sprites have even rows" {
+    for r in PINE { assert r.len() == 16 }
+    for r in OAK { assert r.len() == 16 }
+    for r in BOULDER { assert r.len() == 16 }
+    for r in NUGGET { assert r.len() == 16 }
+    for r in BODY_A { assert r.len() == 12 }
+    for r in BODY_B { assert r.len() == 12 }
+    for r in HELM { assert r.len() == 12 }
+    for r in KETTLE { assert r.len() == 12 }
+    for r in HOOD { assert r.len() == 12 }
+    for r in HAIR { assert r.len() == 12 }
+    for r in HORSE_A { assert r.len() == 20 }
+    for r in HORSE_B { assert r.len() == 20 }
+    for r in ENGINE { assert r.len() == 20 }
+    for r in WIGHT_A { assert r.len() == 12 }
+    for r in WIGHT_B { assert r.len() == 12 }
+}

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>NEBELMARK – Dörfer, Krieger, Abenteuer</title>
+<meta name="description" content="Baue dein Dorf, bilde Krieger aus und spiele direkt von Gerät zu Gerät gegen andere.">
+<meta name="theme-color" content="#2c3450">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9' shape-rendering='crispEdges'><path fill='%233f8efc' d='M4 0h1v1h1v1h1v1h1v1h1v1H0V4h1V3h1V2h1V1h1z'/><path fill='%23f0e0c0' d='M1 5h7v4H1z'/><path fill='%2368421f' d='M4 6h2v3H4z'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="world" tabindex="0" aria-label="Spielwelt"></canvas>
+
+<div id="hud" hidden>
+  <div id="top">
+    <div id="goods"></div>
+    <div class="grow"></div>
+    <button id="b-army" title="Alle Krieger auswählen (Q)">Alle Krieger</button>
+    <button id="b-menu" title="Menü">Menü</button>
+  </div>
+  <div id="quest" hidden></div>
+  <div id="players"></div>
+  <div id="bottom">
+    <canvas id="map" width="128" height="128" aria-label="Übersichtskarte"></canvas>
+    <div id="panel"></div>
+  </div>
+  <div id="toast" role="status"></div>
+  <div id="frame" hidden></div>
+</div>
+
+<div id="screen"></div>
+<script type="module" src="app.js"></script>
+<noscript>NEBELMARK braucht JavaScript.</noscript>
+</body>
+</html>

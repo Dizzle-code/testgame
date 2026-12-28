@@ -1,0 +1,225 @@
+/// The WebAssembly surface: `g_` the shared world, `v_` one screen's view, `s_` sound, `q_` QR codes.
+/// Each lives in a `std.hot` box behind an opaque handle; the page owns all buffers.
+namespace nebelmark
+
+@export("g_new") pub fn g_new(seed: u32, count: i32, level: i32) -> u64 {
+    std.hot.box_new<Game>(new_game(seed, clampi(count, 2, 8), clampi(level, 0, 2)))
+}
+@export("g_free") pub fn g_free(h: u64) { let _ = std.hot.box_take<Game>(h) }
+@export("g_tick") pub fn g_tick(h: u64) {
+    let g = std.hot.box_take<Game>(h)
+    tick(mut g)
+    std.hot.box_put<Game>(h, move g)
+}
+/// Runs a command for a player, or for the host with player -1.
+@export("g_command") pub fn g_command(h: u64, player: i32, c: [i32]) {
+    let g = std.hot.box_take<Game>(h)
+    command(mut g, player, c)
+    std.hot.box_put<Game>(h, move g)
+}
+@export("g_hash") pub fn g_hash(h: u64) -> u32 { std.hot.with_box_mut<Game, u32>(h) { mut g => fingerprint(g) } }
+
+/// Reads a number about a player: 0 to 3 goods, 4 people, 5 beds, 6 alive, 7 human, 8 kills,
+/// 9 losses, 10 attack level, 11 armor level, 12 soldiers, 13 buildings, 20 tick, 21 winner, 22 villages, from 30
+/// the number of its buildings of each kind.
+@export("g_info") pub fn g_info(h: u64, player: i32, what: i32) -> i32 {
+    std.hot.with_box_mut<Game, i32>(h) { mut g => info(g, player, what) }
+}
+fn info(g: Game, player: i32, what: i32) -> i32 {
+    match what { 20 => { return g.tick }, 21 => { return g.winner }, 22 => { return g.count }, _ => {} }
+    if player < 0 || player > 7 { return 0 }
+    let p: Player = g.players[player.to_u64()]
+    let n: i32 = 0
+    match what {
+        4 => p.pop
+        5 => p.cap
+        6 => if p.alive { 1 } else { 0 }
+        7 => if p.human { 1 } else { 0 }
+        8 => p.kills
+        9 => p.lost
+        10 => p.attack
+        11 => p.armor
+        12 => { for u in g.units { if u.on && u.owner == player { n += 1 } }; n }
+        13 => { for b in g.buildings { if b.on && b.owner == player && b.kind != WALL { n += 1 } }; n }
+        _ => if what >= 30 && what < 30 + BUILDINGS { for b in g.buildings { if b.on && b.owner == player && b.kind == what - 30 { n += 1 } }; n }
+            else if what >= 0 && what < 4 { p.res[what.to_u64()] } else { 0 }
+    }
+}
+
+/// The price of building `kind`, of unit `kind - 100` or of research `kind - 200`, for one good.
+@export("g_price") pub fn g_price(h: u64, player: i32, kind: i32, good: i32) -> i32 {
+    if good < 0 || good > 3 || player < 0 || player > 7 { return 0 }
+    std.hot.with_box_mut<Game, i32>(h) { mut g =>
+        let p: Player = g.players[player.to_u64()]
+        let cost = if kind >= 200 { research_cost(if kind == 200 { p.attack } else { p.armor }) }
+            else if kind >= 100 { unit_stats(kind - 100).cost }
+            else { price(g, player, clampi(kind, 0, BUILDINGS - 1)) }
+        cost[good.to_u64()]
+    }
+}
+
+@export("v_new") pub fn v_new(me: i32) -> u64 { std.hot.box_new<View>(new_view(clampi(me, 0, 7))) }
+@export("v_free") pub fn v_free(v: u64) { let _ = std.hot.box_take<View>(v) }
+
+@export("v_draw") pub fn v_draw(v: u64, h: u64, mut fb: [u32], w: i32, hh: i32, cx: i32, cy: i32, a: i32) {
+    let view = std.hot.box_take<View>(v)
+    let g = std.hot.box_take<Game>(h)
+    look(mut view, mut g)
+    paint(view, g, mut fb, w, hh, cx, cy, clampi(a, 0, 16))
+    std.hot.box_put<Game>(h, move g)
+    std.hot.box_put<View>(v, move view)
+}
+@export("v_map") pub fn v_map(v: u64, h: u64, mut fb: [u32], cx: i32, cy: i32, w: i32, hh: i32) {
+    let view = std.hot.box_take<View>(v)
+    let g = std.hot.box_take<Game>(h)
+    paint_map(view, g, mut fb, cx, cy, w, hh)
+    std.hot.box_put<Game>(h, move g)
+    std.hot.box_put<View>(v, move view)
+}
+
+/// Points at map pixels: 0 click, 1 click to add, 2 frame, 3 frame to add, 4 all soldiers,
+/// 5 all of the kind under the point, 6 what stranger is there, 7 drop the choice.
+@export("v_point") pub fn v_point(v: u64, h: u64, how: i32, x0: i32, y0: i32, x1: i32, y1: i32) -> i32 {
+    let view = std.hot.box_take<View>(v)
+    let g = std.hot.box_take<Game>(h)
+    let r = match how {
+        0 => click(mut view, g, x0, y0, false)
+        1 => click(mut view, g, x0, y0, true)
+        2 => lasso(mut view, g, mini(x0, x1), mini(y0, y1), maxi(x0, x1), maxi(y0, y1), false, -1)
+        3 => lasso(mut view, g, mini(x0, x1), mini(y0, y1), maxi(x0, x1), maxi(y0, y1), true, -1)
+        4 => lasso(mut view, g, 0, 0, N * 16, N * 16, false, -1)
+        5 => {
+            let t = what_at(view, g, x0, y0, true)
+            if t > 0 { let k = g.units[(t - 1).to_u64()].kind; lasso(mut view, g, x0 - 260, y0 - 200, x0 + 260, y0 + 200, false, k) } else { 0 }
+        }
+        6 => what_at(view, g, x0, y0, false)
+        _ => { drop_choice(mut view); 0 }
+    }
+    std.hot.box_put<Game>(h, move g)
+    std.hot.box_put<View>(v, move view)
+    r
+}
+
+/// Sets something: 0 the building to place (-1 none), 1 the tile under the pointer as y * 256 + x (-1 none),
+/// 2 the mark of an order, 3 whether the fog is lifted, 4 one more chosen soldier.
+@export("v_set") pub fn v_set(v: u64, what: i32, value: i32) {
+    std.hot.with_box_mut<View, ()>(v) { mut view =>
+        match what {
+            0 => { view.plan = if value > 0 && value < BUILDINGS { value } else { -1 } }
+            1 => {
+                view.hx = if value < 0 { -1 } else { value % N }
+                view.hy = if value < 0 { -1 } else { value / N }
+            }
+            4 => if value >= 0 { view.units.push(value); view.serials.push(-1) }
+            2 => if value >= 0 { view.mark_x = value % N; view.mark_y = value / N; view.mark_t = 24 }
+            _ => { view.open = value != 0 }
+        }
+    }
+}
+
+/// Reads the choice: 0 number of soldiers, 1 chosen building or -1, 2 noises since the last call as bits,
+/// 3 place of the last alarm (then forgotten) or -1, from 100 the soldiers' slots.
+@export("v_info") pub fn v_info(v: u64, what: i32) -> i32 {
+    std.hot.with_box_mut<View, i32>(v) { mut view =>
+        match what {
+            0 => view.units.len().to_i32()
+            1 => view.building
+            2 => { let s = view.sounds; view.sounds = 0; s.to_i32() }
+            3 => { let a = view.alarm; view.alarm = -1; a }
+            _ => if what >= 100 && what - 100 < view.units.len().to_i32() { view.units[(what - 100).to_u64()] } else { -1 }
+        }
+    }
+}
+
+/// Reads a building: 0 kind, 1 hp, 2 full hp, 3 owner, 4 done in percent, 5 queue length,
+/// 6 training in percent, 7 yield per 10 seconds, 8 x, 9 y, from 10 the queue.
+@export("g_building") pub fn g_building(h: u64, slot: i32, what: i32) -> i32 {
+    std.hot.with_box_mut<Game, i32>(h) { mut g =>
+        if slot < 0 || slot >= g.buildings.len().to_i32() || !g.buildings[slot.to_u64()].on { -1 } else {
+            let b: Building = g.buildings[slot.to_u64()]
+            match what {
+                0 => b.kind
+                1 => b.hp
+                2 => building_stats(b.kind).hp
+                3 => b.owner
+                4 => mini(100, b.done * 100 / (building_stats(b.kind).time * HZ))
+                5 => b.queued
+                6 => if b.queued > 0 { b.trained * 100 / (unit_stats(b.queue[0]).time * HZ) } else { 0 }
+                7 => b.rate * 5
+                8 => b.x
+                9 => b.y
+                _ => if what >= 10 && what < 15 { b.queue[(what - 10).to_u64()] } else { -1 }
+            }
+        }
+    }
+}
+/// Reads a soldier: 0 kind, 1 hp, 2 full hp, 3 x, 4 y in tiles.
+@export("g_unit") pub fn g_unit(h: u64, slot: i32, what: i32) -> i32 {
+    std.hot.with_box_mut<Game, i32>(h) { mut g =>
+        if slot < 0 || slot >= g.units.len().to_i32() || !g.units[slot.to_u64()].on { -1 } else {
+            let u: Unit = g.units[slot.to_u64()]
+            match what { 0 => u.kind, 1 => u.hp, 2 => unit_stats(u.kind).hp, 3 => u.x / ONE, _ => u.y / ONE }
+        }
+    }
+}
+/// Whether a building may stand at a tile.
+@export("g_can") pub fn g_can(h: u64, player: i32, kind: i32, x: i32, y: i32) -> i32 {
+    std.hot.with_box_mut<Game, i32>(h) { mut g => if kind > 0 && kind < BUILDINGS && can_place(g, player, kind, x, y) { 1 } else { 0 } }
+}
+
+/// Draws a picture of a building, of unit `kind - 100` or of good `kind - 200` on a clear square.
+@export("v_icon") pub fn v_icon(kind: i32, owner: i32, mut fb: [u32], size: i32) {
+    let c = Canvas { w: size, h: size }
+    for i in 0..fb.len() { fb[i] = 0 }
+    let who = clampi(owner, 0, 8)
+    if kind >= 200 {
+        let m = size / 2 - 8
+        match kind - 200 { 0 => logs(mut fb, c, m + 2, m + 4), 1 => blit(mut fb, c, BOULDER, m, m + 1, false, 0, 0), 2 => {
+            for i: i32 in 0..4 { rect(mut fb, c, m + 2 + i * 3, m + 2 + i % 2 * 2, 2, 9, rgb(0xffd84a)); rect(mut fb, c, m + 2 + i * 3, m + 8, 2, 6, rgb(0xd89820)) }
+            rect(mut fb, c, m + 2, m + 9, 11, 2, rgb(0xe04848))
+        }, _ => { rect(mut fb, c, m + 3, m + 2, 10, 12, rgb(0x20222e)); rect(mut fb, c, m + 2, m + 3, 12, 10, rgb(0x20222e)); rect(mut fb, c, m + 3, m + 3, 10, 10, rgb(0xffd84a)); rect(mut fb, c, m + 7, m + 5, 2, 6, rgb(0xd89820)) } }
+    } else if kind >= 100 { draw_unit(mut fb, c, kind - 100, who, size / 2, size / 2 + 9, false, true, 0, 0) }
+    else {
+        let s = building_stats(kind).size * 16
+        draw_building(mut fb, c, kind, who, (size - s) / 2, (size - s) / 2 + (if kind == TOWER { 14 } else { 5 }), 0, false)
+    }
+}
+
+@export("s_new") pub fn s_new() -> u64 { std.hot.box_new<Synth>(new_synth()) }
+@export("s_play") pub fn s_play(s: u64, e: i32) { std.hot.with_box_mut<Synth, ()>(s) { mut y => play(mut y, e) } }
+@export("s_music") pub fn s_music(s: u64, on: i32) { std.hot.with_box_mut<Synth, ()>(s) { mut y => { y.music = on != 0 } } }
+@export("s_render") pub fn s_render(s: u64, mut out: [f32], rate: f32) {
+    let y = std.hot.box_take<Synth>(s)
+    render_audio(mut y, mut out, rate)
+    std.hot.box_put<Synth>(s, move y)
+}
+
+@export("q_make") pub fn q_make(text: [u8], mut out: [u8]) -> i32 { qr(text, mut out) }
+
+/// Keeps the exports in the module; never called by the page.
+@export("g_root") pub fn root(flag: u32) -> u32 {
+    if flag == 0x424c4f44 {
+        let h = g_new(1, 2, 0)
+        let v = v_new(0)
+        let s = s_new()
+        let fb: [u32; 1] = [0]
+        let out: [f32; 1] = [0.0]
+        let cmd: [i32; 1] = [0]
+        let raw: [u8; 1] = [0]
+        let sink: [u8; 1] = [0]
+        g_tick(h)
+        g_command(h, 0, cmd)
+        v_draw(v, h, mut fb, 1, 1, 0, 0, 0)
+        v_map(v, h, mut fb, 0, 0, 1, 1)
+        v_set(v, 0, 0)
+        v_icon(0, 0, mut fb, 1)
+        s_play(s, 0)
+        s_music(s, 0)
+        s_render(s, mut out, 1.0)
+        let _ = g_hash(h)
+        let _ = g_info(h, 0, 0) + g_price(h, 0, 0, 0) + v_point(v, h, 0, 0, 0, 0, 0) + v_info(v, 0) + g_building(h, 0, 0) + g_unit(h, 0, 0) + g_can(h, 0, 0, 0, 0) + q_make(raw, mut sink)
+        v_free(v)
+        g_free(h)
+    }
+    flag
+}

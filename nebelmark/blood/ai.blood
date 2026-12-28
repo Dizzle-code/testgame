@@ -1,0 +1,109 @@
+namespace nebelmark
+
+/// What a computer village builds, in this order.
+pub const PLAN: [i32; 24] = [2, 4, 6, 3, 2, 4, 5, 6, 10, 4, 2, 9, 7, 5, 4, 10, 8, 2, 6, 4, 10, 3, 7, 5]
+
+/// One thought of a computer village, a little less than once per second.
+pub fn think(mut g: Game, p: i32) {
+    let me: Player = g.players[p.to_u64()]
+    if me.hall < 0 { return }
+    let have: [i32; 12] = [0; 12]
+    let open: i32 = 0
+    for b in g.buildings {
+        if b.on && b.owner == p {
+            have[b.kind.to_u64()] += 1
+            if !is_done(b) { open += 1 }
+        }
+    }
+    // Build, one or two sites at a time.
+    let saving = false
+    if open < 2 {
+        let want: i32 = -1
+        if me.pop + 3 >= me.cap && me.cap < 80 { want = HOUSE } else {
+            let need: [i32; 12] = [0; 12]
+            for k in PLAN {
+                need[k.to_u64()] += 1
+                if want < 0 && have[k.to_u64()] < need[k.to_u64()] { want = k }
+            }
+        }
+        if want >= 0 {
+            if can_pay(me, price(g, p, want)) { place_somewhere(mut g, p, want) } else { saving = have[BARRACKS.to_u64()] == 0 || roll(mut g, 3) > 0 }
+        }
+    }
+    if !saving {
+        let n = g.buildings.len()
+        for i in 0..n {
+            let b: Building = g.buildings[i]
+            if b.on && b.owner == p && is_done(b) && b.queued < 2 {
+                let kind: i32 = match b.kind { 6 => roll(mut g, 3), 7 => RIDER, 8 => CATAPULT, _ => -1 }
+                if kind >= 0 { let _ = train(mut g, p, i.to_i32(), kind) }
+            }
+        }
+        if have[SMITHY.to_u64()] > 0 && me.res[COIN] > 200 { research(mut g, p, roll(mut g, 2)) }
+    }
+
+    // Soldiers: guard the village, then march when there are enough of them.
+    let home: Vec<i32> = []
+    for i in 0..g.units.len() {
+        let u: Unit = g.units[i]
+        if u.on && u.owner == p && u.order == IDLE && u.target == 0 { home.push(i.to_i32()) }
+    }
+    if g.tick - me.alarm_t < 60 {
+        send(mut g, p, home, me.alarm_x, me.alarm_y)
+        return
+    }
+    let first = match g.level { 0 => 540, 1 => 330, _ => 220 }
+    let enough = mini(36, (if g.level == 0 { 7 } else { 9 }) + me.raids * 4)
+    if g.tick > (first + p * 25) * HZ && home.len().to_i32() >= enough {
+        let (hx, hy) = start_of(p)
+        let best: i32 = 1000000
+        let foe: i32 = -1
+        for q in 0..g.count {
+            if q != p && g.players[q.to_u64()].alive {
+                let (x, y) = start_of(q)
+                // Mostly the nearest neighbor, sometimes another one.
+                let d = absi(x - hx) + absi(y - hy) + roll(mut g, 90)
+                if d < best { best = d; foe = q }
+            }
+        }
+        if foe >= 0 {
+            let (x, y) = start_of(foe)
+            send(mut g, p, home, x, y)
+            g.players[p.to_u64()].raids += 1
+        }
+    }
+}
+
+fn send(mut g: Game, p: i32, who: Vec<i32>, x: i32, y: i32) {
+    if who.is_empty() { return }
+    let c: Vec<i32> = [C_MOVE, MARCH, x, y, 0]
+    for u in who { c.push(u) }
+    command(mut g, p, c)
+}
+
+/// Tries some places around the hall and takes the best one.
+fn place_somewhere(mut g: Game, p: i32, kind: i32) {
+    let (hx, hy) = start_of(p)
+    let best: i32 = -1000
+    let (bx, by): (i32, i32) = (0, 0)
+    for _ in 0..70 {
+        let (x, y) = (hx - 12 + roll(mut g, 24), hy - 12 + roll(mut g, 24))
+        if can_place(g, p, kind, x, y) && roomy(g, x, y) {
+            let far = absi(x - hx) + absi(y - hy)
+            let mid = absi(x - N / 2) + absi(y - N / 2)
+            let score = if kind >= LUMBER && kind <= MINE && kind != FARM { harvest(g, kind, x, y) * 20 - far }
+                else if kind == TOWER { 0 - mid }
+                else { 0 - far }
+            if score > best || best == -1000 { best = score; bx = x; by = y }
+        }
+    }
+    if best > -1000 { let _ = build(mut g, p, kind, bx, by) }
+}
+
+/// Leaves a lane around everything, so soldiers get out.
+fn roomy(g: Game, x: i32, y: i32) -> bool {
+    for j in (y - 1)..(y + 3) {
+        for i in (x - 1)..(x + 3) { if inside(i, j) && (g.occ[at(i, j)] != 0 || g.land[at(i, j)] == ROAD) { return false } }
+    }
+    true
+}

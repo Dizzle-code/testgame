@@ -1,0 +1,309 @@
+namespace nebelmark
+
+pub const PINE: [str; 24] = [
+    ".......nn.......", "......ngGn......", "......ngGn......", ".....nggGGn.....", ".....nlgGGn.....", "....nlggGGGn....",
+    "....nnggGGnn....", ".....nggGGn.....", "....nlggGGGn....", "...nlgggGGGGn...", "...nnggGGGGnn...", "....nlggGGGn....",
+    "...nlgggGGGGn...", "..nlggggGGGGGn..", "..nngggGGGGGnn..", "...nlgggGGGGn...", "..nlggggGGGGGn..", ".nlgggggGGGGGGn.",
+    ".nnggGgGGnGGGnn.", "...nnnnnnnnnn...", ".......bB.......", ".......bB.......", "......bbBB......", "................",
+]
+pub const OAK: [str; 24] = [
+    "................", "................", ".....nnnnnn.....", "...nnlllggGnn...", "..nllllgggGGGn..", "..nlllggggGGGn..",
+    ".nlllgggGgGGGGn.", ".nllgggggGGgGGn.", ".nlggGggggGGGGn.", ".nggggggGgGGnGn.", ".nGggGggggGGGGn.", ".nGGgggGgGGGnGn.",
+    "..nGGgGGGGGGGn..", "..nGGGGGnGGGnn..", "...nnGGGGGnnn...", ".....nnbBnn.....", "......bbBB......", "......bbBB......",
+    "......bbBB......", "......bbBB......", ".....bbbBBB.....", "................", "................", "................",
+]
+pub const BOULDER: [str; 14] = [
+    "......kkkk......", "....kkqqrrkk....", "...kqqqrrrrRk...", "..kqqqrrrrrRRk..", "..kqqrrrrRrRRk..", ".kqqrrrrrrRRRRk.",
+    ".kqrrrRrrrrRRRk.", ".kqrrrrrrRrRRRk.", "kqrrrRrrrrrRRRRk", "krrrrrrrRrRRRRRk", "krRrrrRrrRRRRRRk", "kRRRrRRRRRRRRRRk",
+    ".kkRRRRRRRRRRkk.", "...kkkkkkkkkk...",
+]
+pub const NUGGET: [str; 14] = [
+    "......kkkk......", "....kkqrrrkk....", "...kqqyyrrrRk...", "..kqqywyyrrRRk..", "..kqryyyorrRRk..", ".kqrrryorrRyRRk.",
+    ".kqryrrrrryyoRk.", ".kqywyrrryywyok.", "kqryyyorrryyyoRk", "krrryorryrroRRRk", "krRrrrrywyrRRRRk", "kRRRrRRyyoRRRRRk",
+    ".kkRRRRRoRRRRkk.", "...kkkkkkkkkk...",
+]
+
+// People: 12 wide. The head changes with the trade, weapons are drawn on top.
+pub const BODY_A: [str; 8] = [
+    "..kTTTTTTk..", ".kTTTTTTttk.", ".kfTTTTttfk.", ".kfTTTTttfk.", "..kBByBBk...", "..kbbkBBk...", "..kbk.kBk...", "..kkk.kkk...",
+]
+pub const BODY_B: [str; 8] = [
+    "..kTTTTTTk..", ".kTTTTTTttk.", ".kfTTTTttfk.", ".kfTTTTttfk.", "..kBByBBk...", "..kbbbBBk...", ".kbbk.kBBk..", ".kkk...kkk..",
+]
+pub const HELM: [str; 7] = ["....kkkk....", "...kssSSk...", "..kwssSSSk..", "..kssssSSk..", "..kkkffkkk..", "..kffffFFk..", "...kkkkkk..."]
+pub const KETTLE: [str; 7] = ["....kTtk....", "....kkkk....", "...kssSSk...", ".kkssssSSkk.", "..kffffFFk..", "..kfkffkFk..", "...kkkkkk..."]
+pub const HOOD: [str; 7] = ["....kkkk....", "...kggGGk...", "..kgggGGGk..", "..kgffffGk..", "..kgkffkGk..", "..kGffFFGk..", "...kkkkkk..."]
+pub const HAIR: [str; 7] = ["....kkkk....", "...kyyook...", "..kyyyoook..", "..kyffffok..", "..kfkffkFk..", "..kffffFFk..", "...kkkkkk..."]
+pub const HORSE_A: [str; 12] = [
+    "..............kk....", ".............kbbkk..", "............kbbkbbk.", "..kkkkkkkkkkkbbbbbbk", ".kbbbbbTTTTbbbbBkkk.", "kBkbbbbTTTTbbbBk....",
+    "kBkbbbbTttTbbbBk....", "kBkBbbbbbbbbbBBk....", ".k.kBBBkkkkBBBk.....", "...kbk.....kbk......", "...kBk.....kBk......", "...kkk.....kkk......",
+]
+pub const HORSE_B: [str; 12] = [
+    "..............kk....", ".............kbbkk..", "............kbbkbbk.", "..kkkkkkkkkkkbbbbbbk", ".kbbbbbTTTTbbbbBkkk.", "kBkbbbbTTTTbbbBk....",
+    "kBkbbbbTttTbbbBk....", ".kkBbbbbbbbbbBBk....", "..kBBBkkkkkkBBBk....", ".kbbk.......kbbk....", "kBBk.........kBBk...", "kkk...........kkk...",
+]
+pub const ENGINE: [str; 14] = [
+    "kkk.................", "kSSkk...............", "kSSSbk..............", ".kkkbbk.............", "....kbbk....kk......", ".....kbbk..kbBk.....",
+    "......kbbkkbBk......", ".kkkkkkkbbbBkkkkkk..", "kbbbbbbbbbbbbbbbbbk.", "kBBTTBBBBBBBBTTBBBk.", ".kkkkkBBBBBBkkkkkk..", ".kbBbk.kkkk.kbBbk...",
+    ".kBkBk......kBkBk...", "..kkk........kkk....",
+]
+pub const WIGHT_A: [str; 13] = [
+    "...kkkkkk...", "..keewweek..", ".keweeeewek.", ".kkkkkkkkkk.", "..kmmmmMk...", "..kykmykMk..", ".kmmmmmmMMk.", "kmmMmmmMmMMk",
+    "kmkmmmmmMkMk", ".k.kmmMMk.k.", "...kmkkMk...", "..kmmkkMMk..", "..kkk..kkk..",
+]
+pub const WIGHT_B: [str; 13] = [
+    "............", "...kkkkkk...", "..keewweek..", ".keweeeewek.", ".kkkkkkkkkk.", "..kmmmmMk...", ".kmykmykMMk.", "kmmMmmmMmMMk",
+    "kmkmmmmmMkMk", ".k.kmmMMk.k.", "...kmkkMk...", "..kmk..kMk..", "..kkk..kkk..",
+]
+
+/// A front wall with a gable roof. `x`, `y` is the top left of the footprint, `s` its size in pixels.
+fn hut(mut fb: [u32], v: Canvas, x: i32, y: i32, s: i32, wall: u32, wall_dark: u32, roof: u32, roof_dark: u32) {
+    let k = rgb(0x20222e)
+    let half = s / 2
+    let eave = y + s / 2 - 2
+    shade(mut fb, v, x + s - 3, eave + 4, 5, s / 2 - 1)
+    rect(mut fb, v, x + 3, eave, s - 6, s / 2, k)
+    rect(mut fb, v, x + 4, eave, s - 8, s / 2 - 1, wall)
+    rect(mut fb, v, x + 4, eave, s - 8, 3, wall_dark)
+    rect(mut fb, v, x + s - 8, eave, 4, s / 2 - 1, wall_dark)
+    // Roof rows get wider towards the eave.
+    let rows = half + 4
+    for r in 0..rows {
+        let w = mini(half, 5 + r * (half - 4) / rows + r / 6)
+        let yy = eave - rows + r + 3
+        rect(mut fb, v, x + half - w, yy, w * 2, 1, k)
+        rect(mut fb, v, x + half - w + 1, yy, w, 1, if r % 4 == 3 { roof_dark } else { roof })
+        rect(mut fb, v, x + half + 1, yy, w - 2, 1, if r % 4 == 1 { dim(roof_dark, 13) } else { roof_dark })
+    }
+    rect(mut fb, v, x + half - 5, eave - rows + 2, 10, 1, k)
+    rect(mut fb, v, x + 1, eave + 3, s - 2, 1, k)
+}
+
+fn door(mut fb: [u32], v: Canvas, x: i32, y: i32, w: i32, h: i32) {
+    rect(mut fb, v, x - 1, y - 1, w + 2, h + 1, rgb(0x20222e))
+    rect(mut fb, v, x, y, w, h, rgb(0x68421f))
+    rect(mut fb, v, x, y, w / 2, h, rgb(0x9c6838))
+}
+fn window(mut fb: [u32], v: Canvas, x: i32, y: i32) {
+    rect(mut fb, v, x, y, 5, 5, rgb(0x20222e))
+    rect(mut fb, v, x + 1, y + 1, 3, 3, rgb(0xffd84a))
+    px(mut fb, v, x + 2, y + 2, rgb(0x9c6838))
+}
+fn flag(mut fb: [u32], v: Canvas, x: i32, y: i32, owner: i32, t: i32) {
+    rect(mut fb, v, x, y, 1, 14, rgb(0x20222e))
+    for i: i32 in 0..8 {
+        let wave = ((t / 5 + i) % 8) / 4
+        rect(mut fb, v, x + 1 + i, y + 1 + wave, 1, 5, if i % 4 == 3 { cloth_dark(owner) } else { cloth(owner) })
+    }
+}
+fn stones(mut fb: [u32], v: Canvas, x: i32, y: i32, w: i32, h: i32) {
+    rect(mut fb, v, x, y, w, h, rgb(0x20222e))
+    rect(mut fb, v, x + 1, y + 1, w - 2, h - 2, rgb(0xa0a4ac))
+    rect(mut fb, v, x + w - 5, y + 1, 4, h - 2, rgb(0x7c8090))
+    let r: i32 = 0
+    while r * 5 < h - 4 {
+        rect(mut fb, v, x + 1, y + 5 + r * 5, w - 2, 1, rgb(0x6c7080))
+        for i in 0..w / 8 { rect(mut fb, v, x + 3 + i * 8 + (r % 2) * 4, y + 1 + r * 5, 1, 4, rgb(0x6c7080)) }
+        r += 1
+    }
+    rect(mut fb, v, x + 1, y + 1, w - 2, 1, rgb(0xd0d4d8))
+}
+fn battlement(mut fb: [u32], v: Canvas, x: i32, y: i32, w: i32) {
+    for i in 0..(w + 2) / 6 {
+        rect(mut fb, v, x + i * 6, y - 4, 4, 5, rgb(0x20222e))
+        rect(mut fb, v, x + i * 6 + 1, y - 3, 2, 4, rgb(0xd0d4d8))
+    }
+}
+fn logs(mut fb: [u32], v: Canvas, x: i32, y: i32) {
+    for i in 0..3u64 {
+        let (a, b): (i32, i32) = match i { 0 => (0, 4), 1 => (6, 4), _ => (3, 0) }
+        rect(mut fb, v, x + a, y + b, 6, 5, rgb(0x20222e))
+        rect(mut fb, v, x + a + 1, y + b + 1, 4, 3, rgb(0xd8a868))
+        px(mut fb, v, x + a + 2, y + b + 2, rgb(0x9c6838))
+    }
+}
+
+/// Draws a building with the top left of its footprint at a pixel. `t` moves flags, smoke and wheels.
+pub fn draw_building(mut fb: [u32], v: Canvas, kind: i32, owner: i32, x: i32, y: i32, t: i32, wide: bool) {
+    let (c, d) = (cloth(owner), cloth_dark(owner))
+    let k = rgb(0x20222e)
+    let (plaster, plaster_dark) = (rgb(0xf0e0c0), rgb(0xc8a880))
+    let (plank, plank_dark) = (rgb(0xb88450), rgb(0x8c5c34))
+    match kind {
+        0 => {
+            stones(mut fb, v, x + 1, y + 12, 12, 34)
+            stones(mut fb, v, x + 35, y + 12, 12, 34)
+            battlement(mut fb, v, x + 1, y + 12, 12)
+            battlement(mut fb, v, x + 35, y + 12, 12)
+            hut(mut fb, v, x + 6, y + 8, 36, plaster, plaster_dark, c, d)
+            stones(mut fb, v, x + 11, y + 32, 26, 14)
+            door(mut fb, v, x + 20, y + 34, 8, 12)
+            window(mut fb, v, x + 12, y + 25)
+            window(mut fb, v, x + 31, y + 25)
+            flag(mut fb, v, x + 24, y - 14, owner, t)
+            flag(mut fb, v, x + 6, y - 5, owner, t + 9)
+        }
+        1 => {
+            hut(mut fb, v, x, y, 32, plaster, plaster_dark, c, d)
+            rect(mut fb, v, x + 22, y - 6, 5, 9, k)
+            rect(mut fb, v, x + 23, y - 5, 3, 8, rgb(0xa0a4ac))
+            smoke(mut fb, v, x + 24, y - 8, t)
+            door(mut fb, v, x + 13, y + 20, 6, 9)
+            window(mut fb, v, x + 6, y + 20)
+            window(mut fb, v, x + 21, y + 20)
+        }
+        2 => {
+            hut(mut fb, v, x, y, 32, plank, plank_dark, rgb(0x5f9a4a), rgb(0x3f7038))
+            door(mut fb, v, x + 7, y + 20, 7, 9)
+            logs(mut fb, v, x + 17, y + 22)
+            rect(mut fb, v, x + 14, y + 1, 4, 5, c)
+        }
+        3 => {
+            hut(mut fb, v, x, y, 32, rgb(0xb0b4bc), rgb(0x8c909c), rgb(0x8c5c34), rgb(0x68421f))
+            door(mut fb, v, x + 6, y + 20, 7, 9)
+            rect(mut fb, v, x + 17, y + 22, 11, 8, k)
+            rect(mut fb, v, x + 18, y + 23, 9, 6, rgb(0xd0d4d8))
+            rect(mut fb, v, x + 22, y + 23, 1, 6, rgb(0x7c8090))
+            rect(mut fb, v, x + 14, y + 1, 4, 5, c)
+        }
+        4 => {
+            // A field with ripening rows and a little barn.
+            rect(mut fb, v, x + 1, y + 6, 30, 25, rgb(0x7c5230))
+            for r: i32 in 0..6 {
+                for i: i32 in 0..10 {
+                    let sway = (t / 10 + i + r) % 4 / 3
+                    rect(mut fb, v, x + 2 + i * 3 + sway, y + 7 + r * 4, 1, 3, rgb(0xffd84a))
+                    rect(mut fb, v, x + 2 + i * 3, y + 9 + r * 4, 2, 1, rgb(0xd89820))
+                }
+            }
+            hut(mut fb, v, x + 13, y - 1, 18, rgb(0xc04838), rgb(0x902c28), c, d)
+        }
+        5 => {
+            rect(mut fb, v, x + 2, y + 8, 28, 22, k)
+            for r: i32 in 0..20 { rect(mut fb, v, x + 3 + maxi(0, 8 - r) / 2, y + 9 + r, 26 - maxi(0, 8 - r), 1, rgb(if r < 5 { 0xb0b4bc } else { 0x8c909c })) }
+            rect(mut fb, v, x + 9, y + 15, 14, 15, rgb(0x68421f))
+            rect(mut fb, v, x + 11, y + 17, 10, 13, rgb(0x14141c))
+            rect(mut fb, v, x + 9, y + 15, 14, 2, rgb(0x9c6838))
+            rect(mut fb, v, x + 13, y + 24, 7, 4, k)
+            rect(mut fb, v, x + 14, y + 23, 5, 3, rgb(0xffd84a))
+            if t % 40 < 6 { px(mut fb, v, x + 15, y + 22, rgb(0xffffff)) }
+            flag(mut fb, v, x + 6, y - 3, owner, t)
+        }
+        6 => {
+            hut(mut fb, v, x, y, 32, rgb(0xa0a4ac), rgb(0x7c8090), c, d)
+            door(mut fb, v, x + 12, y + 19, 8, 10)
+            // Crossed swords over the gate.
+            line(mut fb, v, x + 11, y + 5, x + 20, y + 14, rgb(0xffffff))
+            line(mut fb, v, x + 20, y + 5, x + 11, y + 14, rgb(0xffffff))
+            flag(mut fb, v, x + 3, y + 2, owner, t)
+            flag(mut fb, v, x + 28, y + 2, owner, t + 5)
+        }
+        7 => {
+            hut(mut fb, v, x, y, 32, plank, plank_dark, c, d)
+            rect(mut fb, v, x + 6, y + 18, 20, 12, k)
+            rect(mut fb, v, x + 7, y + 19, 18, 11, rgb(0x4a2f1c))
+            rect(mut fb, v, x + 7, y + 25, 18, 2, plank)
+            blit(mut fb, v, ["..kk", ".kbbk", "kbbkbk", "kbbbbk", ".kbkk"], x + 13, y + 20, t % 160 < 80, owner, 0)
+        }
+        8 => {
+            hut(mut fb, v, x, y, 32, plank, plank_dark, rgb(0x8c909c), rgb(0x6c7080))
+            rect(mut fb, v, x + 14, y + 1, 4, 5, c)
+            door(mut fb, v, x + 5, y + 19, 9, 10)
+            // A turning wheel.
+            rect(mut fb, v, x + 18, y + 19, 10, 10, k)
+            rect(mut fb, v, x + 19, y + 20, 8, 8, rgb(0x9c6838))
+            if t / 8 % 2 == 0 { rect(mut fb, v, x + 22, y + 20, 2, 8, k); rect(mut fb, v, x + 19, y + 23, 8, 2, k) }
+            else { line(mut fb, v, x + 19, y + 20, x + 26, y + 27, k); line(mut fb, v, x + 26, y + 20, x + 19, y + 27, k) }
+        }
+        9 => {
+            hut(mut fb, v, x, y, 32, rgb(0x8c909c), rgb(0x6c7080), rgb(0x54586c), rgb(0x3c4054))
+            rect(mut fb, v, x + 14, y + 1, 4, 5, c)
+            rect(mut fb, v, x + 21, y - 8, 8, 12, k)
+            rect(mut fb, v, x + 22, y - 7, 6, 11, rgb(0xa86048))
+            smoke(mut fb, v, x + 25, y - 10, t)
+            smoke(mut fb, v, x + 24, y - 10, t + 25)
+            rect(mut fb, v, x + 6, y + 19, 10, 10, k)
+            rect(mut fb, v, x + 7, y + 22, 8, 7, rgb(if t / 6 % 2 == 0 { 0xff8830 } else { 0xffb840 }))
+            rect(mut fb, v, x + 9, y + 25, 4, 4, rgb(0xffec90))
+            rect(mut fb, v, x + 19, y + 24, 8, 2, k)
+            rect(mut fb, v, x + 21, y + 26, 4, 3, k)
+        }
+        10 => {
+            shade(mut fb, v, x + 26, y + 16, 5, 14)
+            stones(mut fb, v, x + 6, y - 10, 20, 41)
+            stones(mut fb, v, x + 3, y - 14, 26, 9)
+            battlement(mut fb, v, x + 4, y - 14, 26)
+            rect(mut fb, v, x + 14, y + 1, 4, 8, k)
+            door(mut fb, v, x + 13, y + 22, 6, 8)
+            rect(mut fb, v, x + 9, y - 3, 3, 14, c)
+            rect(mut fb, v, x + 20, y - 3, 3, 14, c)
+            flag(mut fb, v, x + 16, y - 31, owner, t)
+        }
+        _ => {
+            stones(mut fb, v, x, y - 1, 16, 17)
+            if wide { rect(mut fb, v, x + 15, y + 1, 1, 14, rgb(0xa0a4ac)) }
+            battlement(mut fb, v, x, y - 1, 16)
+            rect(mut fb, v, x + 6, y + 5, 4, 5, c)
+        }
+    }
+}
+
+fn smoke(mut fb: [u32], v: Canvas, x: i32, y: i32, t: i32) {
+    for i: i32 in 0..3 {
+        let a = (t + i * 20) % 60
+        let s = 2 + a / 20
+        rect(mut fb, v, x + a / 12, y - a / 4, s, s, rgb(if a < 30 { 0xf4f4f8 } else { 0xd0d4dc }))
+    }
+}
+
+/// Draws a unit with its feet at a pixel.
+pub fn draw_unit(mut fb: [u32], v: Canvas, kind: i32, owner: i32, x: i32, y: i32, left: bool, step: bool, swing: i32, flat: u32) {
+    let s: i32 = if left { -1 } else { 1 }
+    shade(mut fb, v, x - 5, y - 1, 10, 3)
+    match kind {
+        3 => {
+            blit(mut fb, v, if step { HORSE_A } else { HORSE_B }, x - 10, y - 11, left, owner, flat)
+            blit(mut fb, v, HELM, x - 6 - s, y - 22, left, owner, flat)
+            blit(mut fb, v, ["..kTTTTTTk..", ".kTTTTTTttk.", ".kfTTTTttfk.", "..kBByBBk..."], x - 6 - s, y - 15, left, owner, flat)
+            let dip: i32 = if swing > 0 { 6 } else { 0 }
+            line(mut fb, v, x + s * 2, y - 11, x + s * 14, y - 18 + dip, rgb(0x68421f))
+            rect(mut fb, v, x + s * 14 - 1, y - 19 + dip, 3, 2, rgb(0xffffff))
+        }
+        4 => {
+            blit(mut fb, v, ENGINE, x - 10, y - 12 - (if swing > 0 { 2 } else { 0 }), left, owner, flat)
+        }
+        5 => blit(mut fb, v, if step { WIGHT_A } else { WIGHT_B }, x - 6, y - 12 - (if swing > 0 { 2 } else { 0 }), left, owner, flat)
+        _ => {
+            blit(mut fb, v, if step { BODY_A } else { BODY_B }, x - 6, y - 7, left, owner, flat)
+            let top = y - 14 + (if step { 0 } else { 1 })
+            match kind {
+                0 => blit(mut fb, v, HELM, x - 6, top, left, owner, flat)
+                1 => blit(mut fb, v, KETTLE, x - 6, top, left, owner, flat)
+                2 => blit(mut fb, v, HOOD, x - 6, top, left, owner, flat)
+                _ => blit(mut fb, v, HAIR, x - 6, top, left, owner, flat)
+            }
+            weapon(mut fb, v, kind, owner, x, y, s, swing)
+        }
+    }
+}
+
+fn weapon(mut fb: [u32], v: Canvas, kind: i32, owner: i32, x: i32, y: i32, s: i32, swing: i32) {
+    let (steel, wood, k) = (rgb(0xf0f4f8), rgb(0x8c5c34), rgb(0x20222e))
+    if kind == SWORD {
+        if swing > 0 { rect(mut fb, v, if s > 0 { x + 5 } else { x - 12 }, y - 5, 8, 2, steel) }
+        else { rect(mut fb, v, x + s * 6, y - 12, 2, 8, steel); rect(mut fb, v, x + s * 6 - 1, y - 5, 4, 1, k) }
+        // A round shield on the other arm.
+        rect(mut fb, v, x - s * 5 - 3, y - 7, 6, 6, k)
+        rect(mut fb, v, x - s * 5 - 2, y - 6, 4, 4, cloth(owner))
+        rect(mut fb, v, x - s * 5 - 1, y - 5, 2, 2, rgb(0xffd84a))
+    } else if kind == SPEAR {
+        if swing > 0 { rect(mut fb, v, if s > 0 { x - 2 } else { x - 13 }, y - 5, 15, 1, wood); rect(mut fb, v, if s > 0 { x + 12 } else { x - 15 }, y - 6, 3, 3, steel) }
+        else { rect(mut fb, v, x + s * 6, y - 17, 1, 17, wood); rect(mut fb, v, x + s * 6 - 1, y - 20, 3, 4, steel) }
+    } else if kind == BOW {
+        let bx = x + s * 6
+        rect(mut fb, v, bx + s, y - 10, 1, 9, wood)
+        px(mut fb, v, bx, y - 11, wood)
+        px(mut fb, v, bx, y - 1, wood)
+        rect(mut fb, v, if swing > 0 { bx - s * 2 } else { bx }, y - 10, 1, 9, rgb(0xe8e0d0))
+    }
+}

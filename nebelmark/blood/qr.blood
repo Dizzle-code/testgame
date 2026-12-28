@@ -1,0 +1,185 @@
+/// QR codes for the invitations: byte mode, error correction L, versions 1 to 15, mask 0.
+namespace nebelmark
+
+const EC: [u64; 15] = [7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22]
+const BLOCKS: [u64; 15] = [1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6]
+
+/// All modules that carry data, in bits.
+fn capacity(v: u64) -> u64 {
+    let n = (16 * v + 128) * v + 64
+    if v >= 2 {
+        let a = v / 7 + 2
+        n -= (25 * a - 10) * a - 55
+        if v >= 7 { n -= 36 }
+    }
+    n
+}
+
+fn gf_mul(a: u8, b: u8) -> u8 {
+    let z: u32 = 0
+    for i in 0..8u32 {
+        z = (z << 1) ^ ((z >> 7) * 0x11d)
+        if (b.to_u32() >> (7 - i)) & 1 == 1 { z = z ^ a.to_u32() }
+    }
+    (z & 0xff).to_u8()
+}
+
+fn divisor(degree: u64) -> Vec<u8> {
+    let d = Vec.filled<u8>(degree, 0)
+    d[degree - 1] = 1
+    let root: u8 = 1
+    for _ in 0..degree {
+        for j in 0..degree {
+            d[j] = gf_mul(d[j], root)
+            if j + 1 < degree { d[j] = d[j] ^ d[j + 1] }
+        }
+        root = gf_mul(root, 2)
+    }
+    d
+}
+
+fn remainder(data: [u8], div: [u8]) -> Vec<u8> {
+    let n = div.len()
+    let r = Vec.filled<u8>(n, 0)
+    for b in data {
+        let f = b ^ r[0]
+        for i in 1..n { r[i - 1] = r[i] }
+        r[n - 1] = 0
+        for i in 0..n { r[i] = r[i] ^ gf_mul(div[i], f) }
+    }
+    r
+}
+
+struct Grid { size: i32, dark: Vec<u8>, fixed: Vec<u8> }
+
+fn set(mut q: Grid, x: i32, y: i32, dark: bool) {
+    if x < 0 || y < 0 || x >= q.size || y >= q.size { return }
+    let i = (y * q.size + x).to_u64()
+    q.dark[i] = if dark { 1 } else { 0 }
+    q.fixed[i] = 1
+}
+
+/// Writes one byte per module, 1 for dark, and returns the side length, or 0 if the text is too long.
+pub fn qr(text: [u8], mut out: [u8]) -> i32 {
+    let v: u64 = 1
+    while v <= 15 {
+        let room = capacity(v) / 8 - EC[v - 1] * BLOCKS[v - 1]
+        if text.len() + (if v < 10 { 2 } else { 3 }) <= room { break }
+        v += 1
+    }
+    if v > 15 { return 0 }
+    let raw = capacity(v) / 8
+    let ec = EC[v - 1]
+    let blocks = BLOCKS[v - 1]
+    let room = raw - ec * blocks
+
+    // Mode, length, text, end and padding, as bits.
+    let bits: Vec<u8> = []
+    let long = if v < 10 { 8u64 } else { 16u64 }
+    push_bits(mut bits, 4, 4)
+    push_bits(mut bits, text.len(), long)
+    for b in text { push_bits(mut bits, b.to_u64(), 8) }
+    push_bits(mut bits, 0, std.num.min(4, room * 8 - bits.len()))
+    while bits.len() % 8 != 0 { bits.push(0) }
+    let data: Vec<u8> = []
+    for i in 0..bits.len() / 8 {
+        let b: u32 = 0
+        for j in 0..8u64 { b = b * 2 + bits[i * 8 + j].to_u32() }
+        data.push(b.to_u8())
+    }
+    let pad: u8 = 0xec
+    while data.len() < room { data.push(pad); pad = pad ^ 0xec ^ 0x11 }
+
+    // Blocks with their check bytes, woven together.
+    let short_blocks = blocks - raw % blocks
+    let short_len = raw / blocks - ec
+    let div = divisor(ec)
+    let parts: Vec<Vec<u8>> = []
+    let checks: Vec<Vec<u8>> = []
+    let from: u64 = 0
+    for i in 0..blocks {
+        let n = short_len + (if i < short_blocks { 0u64 } else { 1u64 })
+        let part = data.slice(from, from + n)
+        checks.push(remainder(part, div))
+        parts.push(move part)
+        from += n
+    }
+    let words: Vec<u8> = []
+    for i in 0..=short_len { for p in parts { if i < p.len() { words.push(p[i]) } } }
+    for i in 0..ec { for p in checks { words.push(p[i]) } }
+
+    // The fixed patterns.
+    let size = (v * 4 + 17).to_i32()
+    if out.len() < (size * size).to_u64() { return 0 }
+    let q = Grid { size, dark: Vec.filled<u8>((size * size).to_u64(), 0), fixed: Vec.filled<u8>((size * size).to_u64(), 0) }
+    for i in 0..size { set(mut q, 6, i, i % 2 == 0); set(mut q, i, 6, i % 2 == 0) }
+    finder(mut q, 3, 3)
+    finder(mut q, size - 4, 3)
+    finder(mut q, 3, size - 4)
+    if v >= 2 {
+        let n = (v / 7 + 2).to_i32()
+        let gap = ((v * 8).to_i32() + n * 3 + 5) / (n * 4 - 4) * 2
+        for a in 0..n {
+            for b in 0..n {
+                if !((a == 0 && b == 0) || (a == 0 && b == n - 1) || (a == n - 1 && b == 0)) {
+                    let (x, y) = (if a == 0 { 6 } else { size - 7 - (n - 1 - a) * gap }, if b == 0 { 6 } else { size - 7 - (n - 1 - b) * gap })
+                    for dy: i32 in -2..3 { for dx: i32 in -2..3 { set(mut q, x + dx, y + dy, maxi(absi(dx), absi(dy)) != 1) } }
+                }
+            }
+        }
+    }
+    // Format: level L, mask 0. Its 15 bits are always the same.
+    let form: u32 = 0x77c4
+    for i: i32 in 0..15 {
+        let on = (form >> i.to_u32()) & 1 == 1
+        if i < 6 { set(mut q, 8, i, on) } else if i < 8 { set(mut q, 8, i + 1, on) } else if i == 8 { set(mut q, 7, 8, on) } else { set(mut q, 14 - i, 8, on) }
+        if i < 8 { set(mut q, size - 1 - i, 8, on) } else { set(mut q, 8, size - 15 + i, on) }
+    }
+    set(mut q, 8, size - 8, true)
+    if v >= 7 {
+        let r = v.to_u32()
+        for _ in 0..12 { r = (r << 1) ^ ((r >> 11) * 0x1f25) }
+        let all = (v.to_u32() << 12) | r
+        for i: i32 in 0..18 {
+            let on = (all >> i.to_u32()) & 1 == 1
+            let (a, b) = (size - 11 + i % 3, i / 3)
+            set(mut q, a, b, on)
+            set(mut q, b, a, on)
+        }
+    }
+
+    // The data snakes upwards and downwards in columns of two.
+    let i: u64 = 0
+    let right = size - 1
+    while right >= 1 {
+        if right == 6 { right = 5 }
+        for step in 0..size {
+            for j: i32 in 0..2 {
+                let x = right - j
+                let y = if (right + 1) & 2 == 0 { size - 1 - step } else { step }
+                let k = (y * size + x).to_u64()
+                if q.fixed[k] == 0 {
+                    let bit: u8 = if i < words.len() * 8 { ((words[i / 8].to_u32() >> (7 - (i % 8).to_u32())) & 1).to_u8() } else { 0 }
+                    i += 1
+                    q.dark[k] = if (x + y) % 2 == 0 { bit ^ 1 } else { bit }
+                }
+            }
+        }
+        right -= 2
+    }
+    for k in 0..q.dark.len() { out[k] = q.dark[k] }
+    size
+}
+
+fn push_bits(mut bits: Vec<u8>, value: u64, n: u64) {
+    for i in 0..n { bits.push(((value >> (n - 1 - i)) & 1).to_u8()) }
+}
+
+fn finder(mut q: Grid, x: i32, y: i32) {
+    for dy: i32 in -4..5 {
+        for dx: i32 in -4..5 {
+            let d = maxi(absi(dx), absi(dy))
+            set(mut q, x + dx, y + dy, d != 2 && d != 4)
+        }
+    }
+}

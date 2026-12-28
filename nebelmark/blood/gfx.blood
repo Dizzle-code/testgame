@@ -1,0 +1,97 @@
+namespace nebelmark
+
+/// A picture to draw into.
+pub struct Canvas { w: i32, h: i32 }
+
+/// 0xRRGGBB to the little-endian RGBA that a canvas wants.
+pub fn rgb(c: u32) -> u32 { 0xff000000 | ((c & 0xff) << 16) | (c & 0xff00) | ((c >> 16) & 0xff) }
+
+pub fn px(mut fb: [u32], v: Canvas, x: i32, y: i32, c: u32) {
+    if x >= 0 && x < v.w && y >= 0 && y < v.h { fb[(y * v.w + x).to_u64()] = c }
+}
+
+pub fn rect(mut fb: [u32], v: Canvas, x: i32, y: i32, w: i32, h: i32, c: u32) {
+    let (x0, x1, y1) = (maxi(x, 0), mini(x + w, v.w), mini(y + h, v.h))
+    let yy = maxi(y, 0)
+    while yy < y1 {
+        let xx = x0
+        while xx < x1 {
+            fb[(yy * v.w + xx).to_u64()] = c
+            xx += 1
+        }
+        yy += 1
+    }
+}
+
+pub fn line(mut fb: [u32], v: Canvas, x0: i32, y0: i32, x1: i32, y1: i32, c: u32) {
+    let n = maxi(1, maxi(absi(x1 - x0), absi(y1 - y0)))
+    for i in 0..=n { px(mut fb, v, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, c) }
+}
+
+/// Halves (`k` 8) or otherwise scales a packed color by `k / 16`.
+pub fn dim(c: u32, k: u32) -> u32 {
+    let rb = (((c & 0xff00ff) * k) >> 4) & 0xff00ff
+    let gr = (((c & 0xff00) * k) >> 4) & 0xff00
+    0xff000000 | rb | gr
+}
+
+/// Dark shadow on whatever is there.
+pub fn shade(mut fb: [u32], v: Canvas, x: i32, y: i32, w: i32, h: i32) {
+    for j in maxi(0, y)..(maxi(0, mini(v.h, y + h))) {
+        for i in maxi(0, x)..(maxi(0, mini(v.w, x + w))) {
+            let k = (j * v.w + i).to_u64()
+            if fb[k] != 0 { fb[k] = dim(fb[k], 11) }
+        }
+    }
+}
+
+/// Light and dark cloth of the eight villages and the wights.
+pub const TEAM: [(u32, u32); 9] = [
+    (0x3f8efc, 0x2458b8), (0xf0503c, 0xa82c28), (0xf8c830, 0xc08418), (0xa860e8, 0x6c34a8),
+    (0x38c8b0, 0x1c8478), (0xf88830, 0xb85414), (0xf080b8, 0xb04880), (0xe8e8f0, 0x9898b0),
+    (0x8a9a5a, 0x56643a),
+]
+pub fn cloth(owner: i32) -> u32 { let (a, _) = TEAM[owner.to_u64()]; rgb(a) }
+pub fn cloth_dark(owner: i32) -> u32 { let (_, b) = TEAM[owner.to_u64()]; rgb(b) }
+
+/// Palette for sprite characters. `.` is transparent, T and t are the owner's cloth.
+fn ink(c: u8, owner: i32) -> u32 {
+    match c {
+        84 => cloth(owner), // T
+        116 => cloth_dark(owner), // t
+        107 => rgb(0x20222e), // k
+        119 => rgb(0xffffff), // w
+        102 => rgb(0xf4c49c), // f
+        70 => rgb(0xc88c68), // F
+        104 => rgb(0x6a4128), // h
+        115 => rgb(0xc4d0dc), // s
+        83 => rgb(0x7c8a9c), // S
+        98 => rgb(0x9c6838), // b
+        66 => rgb(0x68421f), // B
+        103 => rgb(0x4fae3f), // g
+        71 => rgb(0x2f7f3a), // G
+        110 => rgb(0x1d5a33), // n
+        108 => rgb(0x86d44c), // l
+        114 => rgb(0xa0a4ac), // r
+        82 => rgb(0x6c7080), // R
+        113 => rgb(0xd0d4d8), // q
+        121 => rgb(0xffd84a), // y
+        111 => rgb(0xd89820), // o
+        101 => rgb(0xe04848), // e
+        109 => rgb(0x7a8c4a), // m
+        77 => rgb(0x4c5c34), // M
+        _ => rgb(0xff00ff),
+    }
+}
+
+/// Draws a sprite. A `flat` color other than 0 replaces every pixel's.
+pub fn blit(mut fb: [u32], v: Canvas, rows: [str], x: i32, y: i32, flip: bool, owner: i32, flat: u32) {
+    if x > v.w || y > v.h || x < -40 || y < -40 { return }
+    for r in 0..rows.len() {
+        let w = rows[r].len()
+        for i in 0..w {
+            let c = rows[r].byte(if flip { w - 1 - i } else { i })
+            if c != 46 { px(mut fb, v, x + i.to_i32(), y + r.to_i32(), if flat != 0 { flat } else { ink(c, owner) }) }
+        }
+    }
+}

@@ -1,0 +1,228 @@
+/// The world is simulated with whole numbers only and must run the same on every device: peers
+/// exchange commands, never positions. Anything a single screen needs lives in `View` instead.
+namespace nebelmark
+
+pub const N: i32 = 256
+/// Fixed point: this many steps per tile.
+pub const ONE: i32 = 256
+/// Ticks per second.
+pub const HZ: i32 = 20
+/// Owner of the bog wights.
+pub const WILD: i32 = 8
+
+// Terrain.
+pub const GRASS: u8 = 0
+pub const ROAD: u8 = 1
+pub const SAND: u8 = 2
+pub const WATER: u8 = 3
+pub const TREE: u8 = 4
+pub const ROCK: u8 = 5
+pub const GOLD: u8 = 6
+
+// Resources.
+pub const WOOD: u64 = 0
+pub const STONE: u64 = 1
+pub const FOOD: u64 = 2
+pub const COIN: u64 = 3
+
+// Buildings.
+pub const HALL: i32 = 0
+pub const HOUSE: i32 = 1
+pub const LUMBER: i32 = 2
+pub const QUARRY: i32 = 3
+pub const FARM: i32 = 4
+pub const MINE: i32 = 5
+pub const BARRACKS: i32 = 6
+pub const STABLE: i32 = 7
+pub const WORKSHOP: i32 = 8
+pub const SMITHY: i32 = 9
+pub const TOWER: i32 = 10
+pub const WALL: i32 = 11
+pub const BUILDINGS: i32 = 12
+
+// Units.
+pub const SWORD: i32 = 0
+pub const SPEAR: i32 = 1
+pub const BOW: i32 = 2
+pub const RIDER: i32 = 3
+pub const CATAPULT: i32 = 4
+pub const WIGHT: i32 = 5
+
+// Commands, shared with app.js.
+pub const C_BUILD: i32 = 1
+pub const C_TRAIN: i32 = 2
+pub const C_MOVE: i32 = 3
+pub const C_RESEARCH: i32 = 4
+pub const C_DEMOLISH: i32 = 5
+pub const C_CONTROL: i32 = 6
+pub const C_RALLY: i32 = 7
+pub const C_CANCEL: i32 = 8
+
+// Orders.
+pub const IDLE: i32 = 0
+pub const RETREAT: i32 = 1
+pub const MARCH: i32 = 2
+
+// Events for ears and alerts.
+pub const E_HIT: i32 = 0
+pub const E_ARROW: i32 = 1
+pub const E_STONE: i32 = 2
+pub const E_FALL: i32 = 3
+pub const E_CRASH: i32 = 4
+pub const E_BUILT: i32 = 5
+pub const E_TRAINED: i32 = 6
+pub const E_ALARM: i32 = 7
+pub const E_PLACED: i32 = 8
+pub const E_LOST: i32 = 9
+
+pub struct BuildingStats { size: i32, hp: i32, cost: [i32; 4], time: i32 }
+pub struct UnitStats {
+    hp: i32, damage: i32, rate: i32, range: i32, speed: i32, sight: i32
+    cost: [i32; 4], time: i32, pop: i32
+}
+
+@derive(Copy) pub struct Player {
+    alive: bool, human: bool, res: [i32; 4], pop: i32, cap: i32
+    attack: i32, armor: i32, kills: i32, lost: i32
+    raids: i32, alarm_t: i32, alarm_x: i32, alarm_y: i32, hall: i32
+}
+@derive(Copy) pub struct Unit {
+    on: bool, serial: i32, owner: i32, kind: i32
+    x: i32, y: i32, px: i32, py: i32
+    hp: i32, cool: i32, order: i32, goal: i32, near: i32
+    /// 0 for none, 1 + slot for a unit, -1 - slot for a building.
+    target: i32, target_serial: i32
+    left: bool, moving: bool, hurt: i32, swing: i32
+}
+@derive(Copy) pub struct Building {
+    on: bool, serial: i32, owner: i32, kind: i32, x: i32, y: i32
+    hp: i32, done: i32, rate: i32, clock: i32, cool: i32, hurt: i32
+    queue: [i32; 5], queued: i32, trained: i32, rx: i32, ry: i32
+}
+@derive(Copy) pub struct Shot {
+    kind: i32, owner: i32, x0: i32, y0: i32, x1: i32, y1: i32, t: i32, span: i32
+    damage: i32, target: i32, serial: i32
+}
+@derive(Copy) pub struct Event { kind: i32, x: i32, y: i32, owner: i32 }
+
+/// Walking distances from everywhere to one goal, shared by all units that go there.
+pub struct Field { goal: i32, owner: i32, used: i32, made: i32, version: i32, dist: Vec<i32> }
+
+pub struct Game {
+    tick: i32
+    rng: u32
+    seed: u32
+    count: i32
+    level: i32
+    serial: i32
+    version: i32
+    winner: i32
+    land: Vec<u8>
+    occ: Vec<i32>
+    players: Vec<Player>
+    units: Vec<Unit>
+    buildings: Vec<Building>
+    shots: Vec<Shot>
+    fields: Vec<Field>
+    head: Vec<i32>
+    link: Vec<i32>
+    /// Not part of the simulation: filled for the view, which empties it.
+    events: Vec<Event>
+}
+
+pub fn building_stats(kind: i32) -> BuildingStats {
+    match kind {
+        0 => BuildingStats { size: 3, hp: 2400, cost: [0, 0, 0, 0], time: 1 }
+        1 => BuildingStats { size: 2, hp: 300, cost: [30, 0, 0, 0], time: 8 }
+        2 => BuildingStats { size: 2, hp: 300, cost: [40, 0, 0, 0], time: 8 }
+        3 => BuildingStats { size: 2, hp: 350, cost: [60, 0, 0, 0], time: 10 }
+        4 => BuildingStats { size: 2, hp: 250, cost: [50, 0, 0, 0], time: 8 }
+        5 => BuildingStats { size: 2, hp: 350, cost: [70, 30, 0, 0], time: 12 }
+        6 => BuildingStats { size: 2, hp: 700, cost: [90, 20, 0, 0], time: 15 }
+        7 => BuildingStats { size: 2, hp: 600, cost: [130, 50, 0, 0], time: 18 }
+        8 => BuildingStats { size: 2, hp: 600, cost: [140, 100, 0, 0], time: 20 }
+        9 => BuildingStats { size: 2, hp: 500, cost: [100, 80, 0, 0], time: 18 }
+        10 => BuildingStats { size: 2, hp: 800, cost: [40, 90, 0, 0], time: 16 }
+        _ => BuildingStats { size: 1, hp: 450, cost: [0, 6, 0, 0], time: 4 }
+    }
+}
+
+/// `rate`, in ticks between hits; `range` and `sight` in quarter tiles; `speed` in steps per tick.
+pub fn unit_stats(kind: i32) -> UnitStats {
+    match kind {
+        0 => UnitStats { hp: 110, damage: 13, rate: 18, range: 4, speed: 28, sight: 26, cost: [0, 0, 40, 15], time: 9, pop: 1 }
+        1 => UnitStats { hp: 90, damage: 10, rate: 18, range: 6, speed: 28, sight: 26, cost: [20, 0, 30, 0], time: 7, pop: 1 }
+        2 => UnitStats { hp: 60, damage: 9, rate: 24, range: 22, speed: 29, sight: 30, cost: [35, 0, 30, 0], time: 8, pop: 1 }
+        3 => UnitStats { hp: 150, damage: 16, rate: 20, range: 5, speed: 50, sight: 30, cost: [0, 0, 70, 40], time: 13, pop: 2 }
+        4 => UnitStats { hp: 130, damage: 26, rate: 80, range: 32, speed: 17, sight: 36, cost: [110, 30, 0, 50], time: 20, pop: 3 }
+        _ => UnitStats { hp: 80, damage: 8, rate: 22, range: 4, speed: 22, sight: 18, cost: [0, 0, 0, 0], time: 1, pop: 0 }
+    }
+}
+
+/// Damage in percent, by attacker and victim. Spears stop riders, riders catch bows, bows wear
+/// down swords, swords break spears.
+pub fn versus(a: i32, b: i32) -> i32 {
+    match (a, b) {
+        (1, 3) => 220
+        (3, 2) => 170
+        (2, 0) => 135
+        (0, 1) => 150
+        (3, 4) => 200
+        (4, _) => 90
+        _ => 100
+    }
+}
+
+/// Damage to buildings in percent.
+pub fn siege(kind: i32) -> i32 { match kind { 0 => 60, 1 => 45, 2 => 20, 3 => 45, 4 => 420, _ => 50 } }
+
+// ── Small helpers ──────────────────────────────────────────────────────────
+
+/// xorshift32.
+pub fn next(mut g: Game) -> u32 {
+    let r = g.rng
+    r = r ^ (r << 13)
+    r = r ^ (r >> 17)
+    r = r ^ (r << 5)
+    g.rng = r
+    r
+}
+/// A number in `0..n`.
+pub fn roll(mut g: Game, n: i32) -> i32 { (next(mut g) % n.to_u32()).to_i32() }
+
+pub fn mini(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
+pub fn maxi(a: i32, b: i32) -> i32 { if a > b { a } else { b } }
+pub fn absi(a: i32) -> i32 { if a < 0 { 0 - a } else { a } }
+pub fn clampi(x: i32, lo: i32, hi: i32) -> i32 { maxi(lo, mini(hi, x)) }
+
+/// Squared distance in eighth steps, small enough for the whole map.
+pub fn dist2(x0: i32, y0: i32, x1: i32, y1: i32) -> i32 {
+    let (dx, dy) = ((x1 - x0) / 8, (y1 - y0) / 8)
+    dx * dx + dy * dy
+}
+/// The square of a reach in quarter tiles, to compare with `dist2`.
+pub fn reach2(quarters: i32) -> i32 { quarters * 8 * quarters * 8 }
+
+pub fn isqrt(n: i32) -> i32 {
+    if n <= 0 { return 0 }
+    let lo: i32 = 0
+    let hi: i32 = 46340
+    while lo < hi {
+        let mid = (lo + hi + 1) / 2
+        if mid * mid <= n { lo = mid } else { hi = mid - 1 }
+    }
+    lo
+}
+
+/// A stable hash of a grid position.
+@overflow(wrap)
+pub fn hash2(x: i32, y: i32, seed: u32) -> u32 {
+    let h = x.to_u32() * 374761393 + y.to_u32() * 668265263 + seed * 2246822519
+    h = (h ^ (h >> 13)) * 1274126177
+    h ^ (h >> 16)
+}
+
+pub fn at(x: i32, y: i32) -> u64 { (y * N + x).to_u64() }
+pub fn inside(x: i32, y: i32) -> bool { x >= 0 && y >= 0 && x < N && y < N }
+pub fn land(g: Game, x: i32, y: i32) -> u8 { if inside(x, y) { g.land[at(x, y)] } else { WATER } }
+pub fn walkable(t: u8) -> bool { t <= SAND }

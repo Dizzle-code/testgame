@@ -38,3 +38,33 @@ Gebaut mit Blood 0.0.25. Die Sprache ist noch Pre-Alpha, neuere Versionen könne
 `game/` enthält das ganze Spiel in Blood: `types` (Werte aller Türme und Gegner), `world` (Karten und Wellen),
 `sim` (Regeln), `draw`, `gfx` und `sprites` (Bild), `audio` (Synthesizer und Musik), `main` (WebAssembly-Exporte).
 `docs/index.html` reicht nur Pixel, Ton und Eingaben durch.
+
+## NEBELMARK
+
+Ein zweites Spiel im selben Repository: Dorf aufbauen, Krieger ausbilden, andere Dörfer erobern. Bis zu acht
+Dörfer auf einer Karte mit 256 × 256 Feldern, gegen den Computer oder gegen Freunde.
+
+**Spielen:** <https://dizzle-code.github.io/testgame/nebelmark/>
+
+### Mehrspieler ohne Vermittlungsserver
+
+Die Browser verbinden sich direkt über WebRTC. Es gibt keinen Signalisierungs-, STUN- oder TURN-Server:
+Der Gastgeber zeigt einen Einladungs-Code (QR-Code, Link oder Text), das Gerät des Gastes antwortet mit einem
+zweiten Code, und den liest der Gastgeber ein. GitHub Pages liefert nur die Dateien der Seite aus.
+
+Deshalb müssen alle Geräte **im selben Netz** sein. Manche Schul- und Gäste-WLANs trennen Geräte voneinander
+(„Client Isolation“). Dann hilft ein Handy-Hotspot, mit dem sich alle verbinden.
+
+Jedes Gerät berechnet dieselbe Welt, übertragen werden nur Befehle. Wer später einsteigt, rechnet das Spiel im
+Schnelldurchlauf nach. Prüfsummen erkennen Abweichungen, und das betroffene Gerät lädt dann neu.
+
+### Aufbau
+
+| Pfad | Inhalt |
+| --- | --- |
+| `nebelmark/blood/` | Welt, Wegsuche, Kämpfe, Computergegner, Grafik, Klang und QR-Codes in Blood |
+| `nebelmark/net.js`, `session.js` | Direktverbindung und Gleichschritt der Welten |
+| `nebelmark/app.js` | Menüs, Eingabe und Anzeige |
+| `nebelmark/vendor/jsQR.js` | QR-Leser für Browser ohne eigenen ([jsQR](https://github.com/cozmo/jsQR), Apache-2.0) |
+
+`nebelmark/build.sh` prüft, testet und baut alles, `node nebelmark/soak.mjs` lässt Computerdörfer gegeneinander spielen.

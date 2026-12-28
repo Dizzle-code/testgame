@@ -1,0 +1,9 @@
+/// NEBELMARK: a village strategy game. Freestanding WebAssembly, no host imports.
+Package {
+    name: "nebelmark"
+    src: "."
+    entry: "nebelmark.root"
+    deps: []
+    caps: []
+    ffi: Ffi { symbols: ["g_*", "v_*", "s_*", "q_*"] }
+}

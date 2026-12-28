@@ -1,0 +1,120 @@
+namespace nebelmark
+
+/// What a step onto a tile costs `owner` in extra distance, or -1 where nobody can walk.
+/// Own walls are open to their owner. Strange buildings can be torn down, which takes a while.
+fn toll(g: Game, owner: i32, i: u64) -> i32 {
+    if !walkable(g.land[i]) { return -1 }
+    let o = g.occ[i]
+    if o == 0 { return if g.land[i] == ROAD { 0 } else { 2 } }
+    let b: Building = g.buildings[(o - 1).to_u64()]
+    if b.owner == owner { if b.kind == WALL { 2 } else { -1 } } else { 90 }
+}
+
+/// Fills walking distances outward from a goal, cheapest tiles first.
+fn flood(g: Game, owner: i32, goal: i32) -> Vec<i32> {
+    let dist = Vec.filled<i32>((N * N).to_u64(), 1000000)
+    let ring: Vec<Vec<i32>> = []
+    for _ in 0..128 { ring.push(Vec.new<i32>()) }
+    dist[goal.to_u64()] = 0
+    ring[0].push(goal)
+    let d: i32 = 0
+    let empty: i32 = 0
+    while empty < 128 {
+        let slot = (d % 128).to_u64()
+        let k: u64 = 0
+        if ring[slot].is_empty() { empty += 1 } else { empty = 0 }
+        // Tiles can be added to later slots only, every step costs at least 10.
+        while k < ring[slot].len() {
+            let i = ring[slot][k]
+            k += 1
+            if dist[i.to_u64()] == d {
+                let (x, y) = (i % N, i / N)
+                for dy: i32 in -1..2 {
+                    for dx: i32 in -1..2 {
+                        if (dx != 0 || dy != 0) && inside(x + dx, y + dy) {
+                            let j = at(x + dx, y + dy)
+                            let extra = toll(g, owner, j)
+                            let slant = dx != 0 && dy != 0
+                            // No squeezing through corners.
+                            let open = !slant || (toll(g, owner, at(x + dx, y)) >= 0 && toll(g, owner, at(x, y + dy)) >= 0)
+                            if extra >= 0 && open {
+                                let nd = d + (if slant { 14 } else { 10 }) + extra
+                                if nd < dist[j] {
+                                    dist[j] = nd
+                                    ring[(nd % 128).to_u64()].push(j.to_i32())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ring[slot].clear()
+        d += 1
+    }
+    dist
+}
+
+/// The index of an up-to-date field towards a goal.
+pub fn field_to(mut g: Game, owner: i32, goal: i32) -> u64 {
+    let now = g.tick
+    let found: i32 = -1
+    let oldest: u64 = 0
+    for i in 0..g.fields.len() {
+        if g.fields[i].goal == goal && g.fields[i].owner == owner { found = i.to_i32() }
+        if g.fields[i].used < g.fields[oldest].used { oldest = i }
+    }
+    if found >= 0 {
+        let i = found.to_u64()
+        g.fields[i].used = now
+        if g.fields[i].version != g.version && now - g.fields[i].made > 80 {
+            let fresh = flood(g, owner, goal)
+            g.fields[i].dist = move fresh
+            g.fields[i].made = now
+            g.fields[i].version = g.version
+        }
+        return i
+    }
+    let made = Field { goal, owner, used: now, made: now, version: g.version, dist: flood(g, owner, goal) }
+    if g.fields.len() < 24 {
+        g.fields.push(move made)
+        return g.fields.len() - 1
+    }
+    g.fields[oldest] = move made
+    oldest
+}
+
+/// The neighbor tile that leads on, or -1 at the goal or where no way leads out.
+pub fn step_from(g: Game, f: u64, owner: i32, x: i32, y: i32) -> i32 {
+    let best = if inside(x, y) { g.fields[f].dist[at(x, y)] } else { 1000000 }
+    let to: i32 = -1
+    for dy: i32 in -1..2 {
+        for dx: i32 in -1..2 {
+            if (dx != 0 || dy != 0) && inside(x + dx, y + dy) {
+                let j = at(x + dx, y + dy)
+                let d = g.fields[f].dist[j]
+                if d < best {
+                    let open = dx == 0 || dy == 0 || (toll(g, owner, at(x + dx, y)) >= 0 && toll(g, owner, at(x, y + dy)) >= 0)
+                    if open {
+                        best = d
+                        to = j.to_i32()
+                    }
+                }
+            }
+        }
+    }
+    to
+}
+
+/// The walkable tile nearest to a wish, so orders into a forest still work.
+pub fn open_tile(g: Game, owner: i32, x: i32, y: i32) -> i32 {
+    let (cx, cy) = (clampi(x, 0, N - 1), clampi(y, 0, N - 1))
+    for r: i32 in 0..24 {
+        for j in (cy - r)..=(cy + r) {
+            for i in (cx - r)..=(cx + r) {
+                if (absi(i - cx) == r || absi(j - cy) == r) && inside(i, j) && toll(g, owner, at(i, j)) >= 0 { return at(i, j).to_i32() }
+            }
+        }
+    }
+    -1
+}

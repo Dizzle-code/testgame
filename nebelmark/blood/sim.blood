@@ -1,0 +1,540 @@
+namespace nebelmark
+
+/// Runs one command of a player. Commands come from other devices, so nothing in them is trusted.
+pub fn command(mut g: Game, player: i32, c: [i32]) {
+    if c.len() == 0 { return }
+    if c[0] == C_CONTROL {
+        // Only the host sends this, for no player: hands a village to a person or back to the computer.
+        if player == -1 && c.len() == 3 && c[1] >= 0 && c[1] < g.count { g.players[c[1].to_u64()].human = c[2] != 0 }
+        return
+    }
+    if player < 0 || player >= g.count || !g.players[player.to_u64()].alive { return }
+    match c[0] {
+        1 => {
+            let i: u64 = 2
+            while i + 1 < c.len() && i < 200 {
+                let _ = build(mut g, player, c[1], c[i], c[i + 1])
+                i += 2
+            }
+        }
+        2 => { if c.len() >= 3 { let _ = train(mut g, player, c[1], c[2]) } }
+        3 => { if c.len() >= 6 { order(mut g, player, c) } }
+        4 => { if c.len() >= 2 { research(mut g, player, c[1]) } }
+        5 => {
+            if c.len() >= 2 && owns(g, player, c[1]) && g.buildings[c[1].to_u64()].kind != HALL {
+                let b: Building = g.buildings[c[1].to_u64()]
+                let cost = building_stats(b.kind).cost
+                for i in 0..4u64 { g.players[player.to_u64()].res[i] += cost[i] / 2 }
+                raze(mut g, c[1])
+            }
+        }
+        7 => {
+            if c.len() >= 4 && owns(g, player, c[1]) && inside(c[2], c[3]) {
+                g.buildings[c[1].to_u64()].rx = c[2]
+                g.buildings[c[1].to_u64()].ry = c[3]
+            }
+        }
+        8 => {
+            if c.len() >= 2 && owns(g, player, c[1]) && g.buildings[c[1].to_u64()].queued > 0 {
+                let b: Building = g.buildings[c[1].to_u64()]
+                b.queued -= 1
+                let cost = unit_stats(b.queue[b.queued.to_u64()]).cost
+                for i in 0..4u64 { g.players[player.to_u64()].res[i] += cost[i] }
+                if b.queued == 0 { b.trained = 0 }
+                g.buildings[c[1].to_u64()] = b
+                count_people(mut g, player)
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn owns(g: Game, player: i32, slot: i32) -> bool {
+    slot >= 0 && slot < g.buildings.len().to_i32() && g.buildings[slot.to_u64()].on && g.buildings[slot.to_u64()].owner == player
+}
+
+/// Which building trains a unit.
+pub fn school(kind: i32) -> i32 { match kind { 0 => BARRACKS, 1 => BARRACKS, 2 => BARRACKS, 3 => STABLE, 4 => WORKSHOP, _ => -1 } }
+
+pub fn train(mut g: Game, player: i32, slot: i32, kind: i32) -> bool {
+    if !owns(g, player, slot) { return false }
+    let b: Building = g.buildings[slot.to_u64()]
+    let st = unit_stats(kind)
+    let p: Player = g.players[player.to_u64()]
+    if school(kind) != b.kind || !is_done(b) || b.queued >= 5 || p.pop + st.pop > p.cap || !can_pay(p, st.cost) { return false }
+    pay(mut g, player, st.cost)
+    b.queue[b.queued.to_u64()] = kind
+    b.queued += 1
+    g.buildings[slot.to_u64()] = b
+    count_people(mut g, player)
+    true
+}
+
+pub fn research_cost(level: i32) -> [i32; 4] { [60 * (level + 1), 60 * (level + 1), 0, 50 * (level + 1)] }
+
+pub fn research(mut g: Game, player: i32, what: i32) {
+    let smithy = false
+    for b in g.buildings { if b.on && b.owner == player && b.kind == SMITHY && is_done(b) { smithy = true } }
+    let p: Player = g.players[player.to_u64()]
+    let level = if what == 0 { p.attack } else { p.armor }
+    let cost = research_cost(level)
+    if !smithy || level >= 3 || !can_pay(p, cost) { return }
+    pay(mut g, player, cost)
+    if what == 0 { g.players[player.to_u64()].attack += 1 } else { g.players[player.to_u64()].armor += 1 }
+    note(mut g, E_BUILT, 0, 0, player)
+}
+
+/// `[3, order, x, y, target, unit...]`
+fn order(mut g: Game, player: i32, c: [i32]) {
+    let kind: i32 = if c[1] == RETREAT { RETREAT } else { MARCH }
+    let n = c.len() - 5
+    let goal = open_tile(g, player, c[2], c[3])
+    if goal < 0 { return }
+    let serial = if alive(g, c[4]) && foe_of(g, c[4], player) { serial_of(g, c[4]) } else { 0 }
+    for i in 5..c.len() {
+        let s = c[i]
+        if s >= 0 && s < g.units.len().to_i32() && g.units[s.to_u64()].on && g.units[s.to_u64()].owner == player {
+            let u: Unit = g.units[s.to_u64()]
+            u.order = kind
+            u.goal = goal
+            u.near = 1 + isqrt(n.to_i32()) / 2
+            u.target = if serial > 0 { c[4] } else { 0 }
+            u.target_serial = serial
+            g.units[s.to_u64()] = u
+        }
+    }
+}
+
+// ── Targets: 1 + slot is a unit, -1 - slot a building ─────────────────────
+
+pub fn alive(g: Game, t: i32) -> bool {
+    if t > 0 { return t <= g.units.len().to_i32() && g.units[(t - 1).to_u64()].on }
+    if t < 0 && t > -100000 { return 0 - t <= g.buildings.len().to_i32() && g.buildings[(-1 - t).to_u64()].on }
+    false
+}
+fn serial_of(g: Game, t: i32) -> i32 { if t > 0 { g.units[(t - 1).to_u64()].serial } else { g.buildings[(-1 - t).to_u64()].serial } }
+fn foe_of(g: Game, t: i32, player: i32) -> bool {
+    (if t > 0 { g.units[(t - 1).to_u64()].owner } else { g.buildings[(-1 - t).to_u64()].owner }) != player
+}
+/// The point of a target that is nearest to a place.
+fn spot(g: Game, t: i32, x: i32, y: i32) -> (i32, i32) {
+    if t > 0 {
+        let u: Unit = g.units[(t - 1).to_u64()]
+        return (u.x, u.y)
+    }
+    let b: Building = g.buildings[(-1 - t).to_u64()]
+    let size = building_stats(b.kind).size * ONE
+    (clampi(x, b.x * ONE, b.x * ONE + size), clampi(y, b.y * ONE, b.y * ONE + size))
+}
+
+// ── One tick ───────────────────────────────────────────────────────────────
+
+pub fn tick(mut g: Game) {
+    g.tick += 1
+    sort_units(mut g)
+    for p in 0..g.count {
+        if g.players[p.to_u64()].alive && !g.players[p.to_u64()].human && (g.tick + p * 7) % 25 == 0 { think(mut g, p) }
+    }
+    buildings(mut g)
+    units(mut g)
+    shots(mut g)
+    if g.tick % 40 == 0 { for p in 0..g.count { count_people(mut g, p) } }
+    if g.winner < 0 && g.tick % 20 == 0 {
+        let (left, last): (i32, i32) = (0, -1)
+        for p in 0..g.count { if g.players[p.to_u64()].alive { left += 1; last = p } }
+        if left == 1 { g.winner = last }
+    }
+}
+
+/// Puts units into buckets of 4 by 4 tiles, to find neighbors quickly.
+fn sort_units(mut g: Game) {
+    for i in 0..4096u64 { g.head[i] = -1 }
+    while g.link.len() < g.units.len() { g.link.push(-1) }
+    for i in 0..g.units.len() {
+        let u: Unit = g.units[i]
+        if u.on {
+            let k = bucket(u.x, u.y)
+            g.link[i] = g.head[k]
+            g.head[k] = i.to_i32()
+        }
+    }
+}
+fn bucket(x: i32, y: i32) -> u64 { (clampi(y / 1024, 0, 63) * 64 + clampi(x / 1024, 0, 63)).to_u64() }
+
+/// The nearest foe of `owner` within reach, or 0.
+fn nearest_unit(g: Game, owner: i32, x: i32, y: i32, quarters: i32) -> i32 {
+    let best = reach2(quarters)
+    let found: i32 = 0
+    let r = quarters / 16 + 1
+    let (bx, by) = (x / 1024, y / 1024)
+    for j in maxi(0, by - r)..=(mini(63, by + r)) {
+        for i in maxi(0, bx - r)..=(mini(63, bx + r)) {
+            let s = g.head[(j * 64 + i).to_u64()]
+            while s >= 0 {
+                let u: Unit = g.units[s.to_u64()]
+                if u.on && u.owner != owner {
+                    let d = dist2(x, y, u.x, u.y)
+                    if d < best { best = d; found = s + 1 }
+                }
+                s = g.link[s.to_u64()]
+            }
+        }
+    }
+    found
+}
+
+fn nearest_building(g: Game, owner: i32, x: i32, y: i32, quarters: i32) -> i32 {
+    let best = reach2(quarters)
+    let found: i32 = 0
+    for i in 0..g.buildings.len() {
+        let b: Building = g.buildings[i]
+        if b.on && b.owner != owner && absi(b.x * ONE - x) < 3000 && absi(b.y * ONE - y) < 3000 {
+            let t = -1 - i.to_i32()
+            let (tx, ty) = spot(g, t, x, y)
+            // Walls only get in the way, they aren't worth a detour.
+            let d = dist2(x, y, tx, ty) + (if b.kind == WALL { 12000 } else { 0 })
+            if d < best { best = d; found = t }
+        }
+    }
+    found
+}
+
+fn buildings(mut g: Game) {
+    let i: u64 = 0
+    while i < g.buildings.len() {
+        let b: Building = g.buildings[i]
+        if b.on {
+            let st = building_stats(b.kind)
+            if b.hurt > 0 { b.hurt -= 1 }
+            if !is_done(b) {
+                b.done += 1
+                // The rest of the walls rises with the work.
+                let grown = st.hp * 7 / 8
+                b.hp = mini(st.hp, b.hp + grown * b.done / (st.time * HZ) - grown * (b.done - 1) / (st.time * HZ))
+                g.buildings[i] = b
+                if is_done(b) {
+                    count_people(mut g, b.owner)
+                    note(mut g, E_BUILT, b.x * ONE, b.y * ONE, b.owner)
+                }
+            } else {
+                b.clock += 1
+                if b.kind >= LUMBER && b.kind <= MINE && b.clock % 40 == 0 {
+                    let what = match b.kind { 2 => WOOD, 3 => STONE, 4 => FOOD, _ => COIN }
+                    g.players[b.owner.to_u64()].res[what] = mini(9999, g.players[b.owner.to_u64()].res[what] + income(g, b))
+                }
+                if b.kind == HALL && b.clock % 40 == 0 {
+                    // A trickle, so nobody is ever stuck.
+                    for k in 0..3u64 { g.players[b.owner.to_u64()].res[k] = mini(9999, g.players[b.owner.to_u64()].res[k] + 1) }
+                }
+                if b.clock % 20 == 0 && b.hurt == 0 && b.hp < st.hp { b.hp = mini(st.hp, b.hp + 2) }
+                if b.queued > 0 {
+                    b.trained += 1
+                    if b.trained >= unit_stats(b.queue[0]).time * HZ {
+                        b.trained = 0
+                        let kind = b.queue[0]
+                        for k in 1..5u64 { b.queue[k - 1] = b.queue[k] }
+                        b.queued -= 1
+                        muster(mut g, b, kind)
+                    }
+                }
+                if b.kind == TOWER || b.kind == HALL {
+                    if b.cool > 0 { b.cool -= 1 } else {
+                        let (cx, cy) = (b.x * ONE + st.size * 128, b.y * ONE + st.size * 128)
+                        let t = nearest_unit(g, b.owner, cx, cy, if b.kind == TOWER { 34 } else { 28 })
+                        if t != 0 {
+                            b.cool = if b.kind == TOWER { 16 } else { 22 }
+                            loose(mut g, BOW, b.owner, cx, cy - 400, t, 11)
+                        } else { b.cool = 5 }
+                    }
+                }
+                g.buildings[i] = b
+            }
+        }
+        i += 1
+    }
+}
+
+/// Computer villages gather more or less, by the chosen level.
+pub fn income(g: Game, b: Building) -> i32 {
+    if g.players[b.owner.to_u64()].human { return b.rate }
+    match g.level { 0 => maxi(1, b.rate * 6 / 10), 1 => b.rate, _ => b.rate * 14 / 10 }
+}
+
+fn muster(mut g: Game, b: Building, kind: i32) {
+    let size = building_stats(b.kind).size
+    let where_: i32 = -1
+    for r: i32 in 1..5 {
+        for j in (b.y - r)..(b.y + size + r) {
+            for i in (b.x - r)..(b.x + size + r) {
+                if where_ < 0 && inside(i, j) && (i < b.x || j < b.y || i >= b.x + size || j >= b.y + size) && toll(g, b.owner, at(i, j)) >= 0 && g.occ[at(i, j)] == 0 && j >= b.y + size - 1 { where_ = at(i, j).to_i32() }
+            }
+        }
+    }
+    if where_ < 0 { where_ = open_tile(g, b.owner, b.x, b.y + size) }
+    if where_ < 0 { return }
+    let s = add_unit(mut g, b.owner, kind, where_ % N * ONE + 128, where_ / N * ONE + 128)
+    if b.rx >= 0 {
+        g.units[s.to_u64()].order = MARCH
+        g.units[s.to_u64()].goal = open_tile(g, b.owner, b.rx, b.ry)
+        g.units[s.to_u64()].near = 2
+    }
+    note(mut g, E_TRAINED, b.x * ONE, b.y * ONE, b.owner)
+}
+
+fn units(mut g: Game) {
+    let i: u64 = 0
+    while i < g.units.len() {
+        if g.units[i].on { unit(mut g, i) }
+        i += 1
+    }
+}
+
+fn unit(mut g: Game, i: u64) {
+    let u: Unit = g.units[i]
+    let st = unit_stats(u.kind)
+    u.px = u.x
+    u.py = u.y
+    u.moving = false
+    if u.cool > 0 { u.cool -= 1 }
+    if u.hurt > 0 { u.hurt -= 1 }
+    if u.swing > 0 { u.swing -= 1 }
+
+    if u.target != 0 && (!alive(g, u.target) || serial_of(g, u.target) != u.target_serial) { u.target = 0 }
+    let (tx, ty) = if u.target != 0 { spot(g, u.target, u.x, u.y) } else { (0i32, 0i32) }
+    let gap = if u.target != 0 { dist2(u.x, u.y, tx, ty) } else { 0 }
+    // Gives up chases that lead too far away, unless the target was ordered.
+    if u.target > 0 && u.goal < 0 && gap > reach2(st.sight + 16) { u.target = 0 }
+
+    if u.order != RETREAT && (g.tick + i.to_i32()) % 8 == 0 && (u.target <= 0 || gap > reach2(st.range + 4)) {
+        let t = nearest_unit(g, u.owner, u.x, u.y, st.sight)
+        if t == 0 && u.target == 0 && u.order == MARCH { t = nearest_building(g, u.owner, u.x, u.y, st.sight) }
+        // Engines go for buildings first.
+        if u.kind == CATAPULT && u.order == MARCH {
+            let b = nearest_building(g, u.owner, u.x, u.y, st.sight)
+            if b != 0 { t = b }
+        }
+        if t != 0 {
+            u.target = t
+            u.target_serial = serial_of(g, t)
+        }
+    }
+
+    if u.target != 0 && u.order != RETREAT {
+        let (ex, ey) = spot(g, u.target, u.x, u.y)
+        if dist2(u.x, u.y, ex, ey) <= reach2(st.range) {
+            u.left = ex < u.x
+            if u.cool == 0 {
+                u.cool = st.rate
+                u.swing = 6
+                g.units[i] = u
+                strike(mut g, u, st.damage)
+                return
+            }
+        } else { walk_to(mut g, mut u, i, ex, ey, st.speed) }
+    } else if u.goal >= 0 {
+        let (gx, gy) = (u.goal % N, u.goal / N)
+        let (cx, cy) = (u.x / ONE, u.y / ONE)
+        if absi(gx - cx) <= u.near && absi(gy - cy) <= u.near {
+            u.goal = -1
+            u.order = IDLE
+        } else {
+            let f = field_to(mut g, u.owner, u.goal)
+            let to = step_from(g, f, u.owner, cx, cy)
+            if to < 0 {
+                u.goal = -1
+                u.order = IDLE
+            } else {
+                let o = g.occ[to.to_u64()]
+                if o != 0 && g.buildings[(o - 1).to_u64()].owner != u.owner {
+                    // The way leads through a strange wall.
+                    u.target = 0 - o
+                    u.target_serial = g.buildings[(o - 1).to_u64()].serial
+                    if u.order == RETREAT { u.order = MARCH }
+                } else { walk_to(mut g, mut u, i, to % N * ONE + 128, to / N * ONE + 128, st.speed) }
+            }
+        }
+    }
+    shove(g, mut u, i)
+    g.units[i] = u
+}
+
+fn walk_to(mut g: Game, mut u: Unit, i: u64, x: i32, y: i32, speed: i32) {
+    let (dx, dy) = (x - u.x, y - u.y)
+    let d = isqrt(dist2(u.x, u.y, x, y)) * 8 + 1
+    let quick = if land(g, u.x / ONE, u.y / ONE) == ROAD { speed * 5 / 4 } else { speed }
+    let k = mini(quick, d)
+    go(g, mut u, dx * k / d, dy * k / d)
+    if absi(dx) > 20 { u.left = dx < 0 }
+    u.moving = true
+}
+
+/// Moves by a small step and slides along anything solid.
+fn go(g: Game, mut u: Unit, dx: i32, dy: i32) {
+    let here = open_to(g, u.owner, u.x, u.y)
+    if !here || open_to(g, u.owner, u.x + dx, u.y) { u.x = clampi(u.x + dx, 0, N * ONE - 1) }
+    if !here || open_to(g, u.owner, u.x, u.y + dy) { u.y = clampi(u.y + dy, 0, N * ONE - 1) }
+}
+
+fn open_to(g: Game, owner: i32, x: i32, y: i32) -> bool {
+    let (tx, ty) = (x / ONE, y / ONE)
+    if x < 0 || y < 0 || !inside(tx, ty) || !walkable(g.land[at(tx, ty)]) { return false }
+    let o = g.occ[at(tx, ty)]
+    o == 0 || (g.buildings[(o - 1).to_u64()].owner == owner && g.buildings[(o - 1).to_u64()].kind == WALL)
+}
+
+/// Keeps units from standing on top of each other.
+fn shove(g: Game, mut u: Unit, i: u64) {
+    let (dx, dy): (i32, i32) = (0, 0)
+    let (bx, by) = (u.x / 1024, u.y / 1024)
+    let seen: i32 = 0
+    for j in maxi(0, (u.y - 170) / 1024)..=(mini(63, (u.y + 170) / 1024)) {
+        for k in maxi(0, (u.x - 170) / 1024)..=(mini(63, (u.x + 170) / 1024)) {
+            let s = g.head[(j * 64 + k).to_u64()]
+            while s >= 0 && seen < 40 {
+                let o: Unit = g.units[s.to_u64()]
+                if s != i.to_i32() && o.on {
+                    let (ox, oy) = (u.x - o.x, u.y - o.y)
+                    if absi(ox) < 170 && absi(oy) < 170 {
+                        seen += 1
+                        dx += if ox > 0 || (ox == 0 && s < i.to_i32()) { (170 - ox) / 12 } else { 0 - (170 + ox) / 12 }
+                        dy += if oy > 0 || (oy == 0 && s < i.to_i32()) { (170 - oy) / 12 } else { 0 - (170 + oy) / 12 }
+                    }
+                }
+                s = g.link[s.to_u64()]
+            }
+        }
+    }
+    if dx != 0 || dy != 0 { go(g, mut u, clampi(dx, -14, 14), clampi(dy, -14, 14)) }
+}
+
+// ── Fighting ───────────────────────────────────────────────────────────────
+
+fn strike(mut g: Game, u: Unit, damage: i32) {
+    let power = if u.owner < 8 { damage * (100 + 20 * g.players[u.owner.to_u64()].attack) / 100 } else { damage }
+    if u.kind == BOW || u.kind == CATAPULT {
+        loose(mut g, u.kind, u.owner, u.x, u.y - 100, u.target, power)
+        return
+    }
+    harm(mut g, u.target, power, u.kind, u.owner)
+    note(mut g, E_HIT, u.x, u.y, u.owner)
+}
+
+fn loose(mut g: Game, kind: i32, owner: i32, x: i32, y: i32, target: i32, damage: i32) {
+    let (x1, y1) = spot(g, target, x, y)
+    // A building is hit in its middle, not at the nearest corner.
+    if target < 0 {
+        let b: Building = g.buildings[(-1 - target).to_u64()]
+        let half = building_stats(b.kind).size * 128
+        x1 = b.x * ONE + half
+        y1 = b.y * ONE + half
+    }
+    let far = isqrt(dist2(x, y, x1, y1)) * 8
+    let span = 3 + far / (if kind == BOW { 170 } else { 90 })
+    g.shots.push(Shot { kind, owner, x0: x, y0: y, x1, y1, t: 0, span, damage, target, serial: serial_of(g, target) })
+    note(mut g, if kind == BOW { E_ARROW } else { E_STONE }, x, y, owner)
+}
+
+fn shots(mut g: Game) {
+    let i: u64 = 0
+    while i < g.shots.len() {
+        g.shots[i].t += 1
+        let s: Shot = g.shots[i]
+        if s.t == s.span {
+            if s.kind == CATAPULT {
+                note(mut g, E_CRASH, s.x1, s.y1, s.owner)
+                if s.target < 0 && alive(g, s.target) && serial_of(g, s.target) == s.serial { harm(mut g, s.target, s.damage, s.kind, s.owner) }
+                let n = g.units.len()
+                for j in 0..n {
+                    let u: Unit = g.units[j]
+                    if u.on && u.owner != s.owner && dist2(u.x, u.y, s.x1, s.y1) < reach2(5) { harm(mut g, j.to_i32() + 1, s.damage, s.kind, s.owner) }
+                }
+            } else if alive(g, s.target) && serial_of(g, s.target) == s.serial { harm(mut g, s.target, s.damage, s.kind, s.owner) }
+        }
+        i += 1
+    }
+    g.shots.retain { s => s.t < s.span }
+}
+
+fn harm(mut g: Game, t: i32, damage: i32, by: i32, owner: i32) {
+    if t > 0 {
+        let i = (t - 1).to_u64()
+        let u: Unit = g.units[i]
+        let shield: i32 = if u.owner < 8 { g.players[u.owner.to_u64()].armor } else { 0 }
+        u.hp -= maxi(1, damage * versus(by, u.kind) / (100 + 20 * shield))
+        u.hurt = 4
+        g.units[i] = u
+        if u.owner < 8 { alarm(mut g, u.owner, u.x, u.y, false) }
+        if u.hp > 0 { return }
+        g.units[i].on = false
+        note(mut g, E_FALL, u.x, u.y, u.owner)
+        if owner < 8 {
+            g.players[owner.to_u64()].kills += 1
+            // Wights guard small hoards.
+            if u.kind == WIGHT { g.players[owner.to_u64()].res[COIN] += 12 }
+        }
+        if u.owner < 8 {
+            g.players[u.owner.to_u64()].lost += 1
+            count_people(mut g, u.owner)
+        }
+        return
+    }
+    let slot = -1 - t
+    let b: Building = g.buildings[slot.to_u64()]
+    b.hp -= maxi(1, damage * siege(by) / 100)
+    b.hurt = 100
+    g.buildings[slot.to_u64()] = b
+    alarm(mut g, b.owner, b.x * ONE, b.y * ONE, true)
+    if b.hp <= 0 {
+        if owner < 8 {
+            // A share of the price is loot.
+            let cost = building_stats(b.kind).cost
+            for i in 0..4u64 { g.players[owner.to_u64()].res[i] = mini(9999, g.players[owner.to_u64()].res[i] + cost[i] / 3) }
+        }
+        raze(mut g, slot)
+        if b.kind == HALL { fall(mut g, b.owner) }
+    }
+}
+
+fn alarm(mut g: Game, owner: i32, x: i32, y: i32, home: bool) {
+    if owner >= 8 { return }
+    let p: Player = g.players[owner.to_u64()]
+    if home || g.tick - p.alarm_t > 200 {
+        if g.tick - p.alarm_t > 200 { note(mut g, E_ALARM, x, y, owner) }
+        p.alarm_t = g.tick
+        p.alarm_x = x / ONE
+        p.alarm_y = y / ONE
+        g.players[owner.to_u64()] = p
+    }
+}
+
+pub fn raze(mut g: Game, slot: i32) {
+    let b: Building = g.buildings[slot.to_u64()]
+    let size = building_stats(b.kind).size
+    for j in 0..size { for i in 0..size { g.occ[at(b.x + i, b.y + j)] = 0 } }
+    g.buildings[slot.to_u64()].on = false
+    g.version += 1
+    note(mut g, E_CRASH, b.x * ONE + size * 128, b.y * ONE + size * 128, b.owner)
+    count_people(mut g, b.owner)
+}
+
+/// Without a hall a village is lost and scatters.
+fn fall(mut g: Game, owner: i32) {
+    g.players[owner.to_u64()].alive = false
+    for i in 0..g.units.len() {
+        if g.units[i].on && g.units[i].owner == owner { g.units[i].on = false }
+    }
+    let n = g.buildings.len()
+    for i in 0..n { if g.buildings[i].on && g.buildings[i].owner == owner { raze(mut g, i.to_i32()) } }
+    let (x, y) = start_of(owner)
+    note(mut g, E_LOST, x * ONE, y * ONE, owner)
+}
+
+/// A fingerprint of everything that matters. Peers compare it to notice when they drift apart.
+@overflow(wrap)
+pub fn fingerprint(g: Game) -> u32 {
+    let h: u32 = g.rng ^ g.tick.to_u32()
+    for u in g.units { if u.on { h = (h ^ u.x.to_u32() ^ (u.y.to_u32() << 9) ^ (u.hp.to_u32() << 20)) * 16777619 } }
+    for b in g.buildings { if b.on { h = (h ^ b.hp.to_u32() ^ (b.done.to_u32() << 12) ^ (b.kind.to_u32() << 27)) * 16777619 } }
+    for p in g.players { for i in 0..4u64 { h = (h ^ p.res[i].to_u32()) * 16777619 } }
+    h
+}
