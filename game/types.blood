@@ -1,0 +1,165 @@
+namespace aderlass
+
+pub const W: i32 = 176
+pub const H: i32 = 264
+pub const COLS: i32 = 22
+pub const TILE: i32 = 8
+
+// Input bits, shared with docs/index.html.
+pub const LEFT: u32 = 1
+pub const RIGHT: u32 = 2
+pub const ACT: u32 = 4
+pub const PAUSE: u32 = 8
+
+// Tiles.
+pub const AIR: u8 = 0
+pub const FLESH: u8 = 1
+pub const CLOT: u8 = 2
+pub const SKIN: u8 = 3
+pub const BONE: u8 = 4
+pub const ORE: u8 = 5
+
+// Perks.
+pub const P_SPREAD: u64 = 0
+pub const P_AMMO: u64 = 1
+pub const P_HEART: u64 = 2
+pub const P_MAGNET: u64 = 3
+pub const P_FANG: u64 = 4
+pub const P_BOOTS: u64 = 5
+pub const P_WINGS: u64 = 6
+pub const P_PIERCE: u64 = 7
+pub const P_RAPID: u64 = 8
+pub const P_RAGE: u64 = 9
+pub const PERKS: u64 = 10
+
+pub const BOSS_STAGE: i32 = 4
+pub const BOSS_HP: i32 = 150
+
+@derive(Copy, Eq) pub enum Phase { Title, Play, Shop, Dead, Won }
+
+/// Leeches and cells can be stomped, antibodies can't.
+@derive(Copy, Eq) pub enum Kind { Leech, Cell, Antibody, Eye }
+
+@derive(Copy) pub struct Player {
+    x: f32, y: f32, vx: f32, vy: f32
+    face: i32, ground: bool, jumping: bool
+    hp: i32, max_hp: i32, ammo: i32, max_ammo: i32
+    cool: i32, inv: i32, coyote: i32, buffer: i32, run: f32, flash: i32
+}
+
+@derive(Copy) pub struct Foe {
+    kind: Kind, x: f32, y: f32, vx: f32, vy: f32
+    hp: i32, t: i32, hurt: i32
+}
+
+@derive(Copy) pub struct Shot { x: f32, y: f32, vx: f32, vy: f32, life: i32 }
+@derive(Copy) pub struct Gem { x: f32, y: f32, vx: f32, vy: f32, life: i32 }
+@derive(Copy) pub struct Bit { x: f32, y: f32, vx: f32, vy: f32, life: i32, color: u32, heavy: bool }
+pub struct Pop { x: f32, y: f32, life: i32, color: u32, text: str }
+
+@derive(Copy) pub struct Boss { on: bool, x: f32, y: f32, hp: i32, t: i32, hurt: i32, dying: i32 }
+
+@derive(Copy) pub struct Voice {
+    wave: i32, freq: f32, slide: f32, vol: f32, decay: f32, phase: f32, wait: f32, noise: u32
+}
+
+pub struct Synth {
+    voices: Vec<Voice>
+    left: f32
+    step: u32
+}
+
+pub struct Game {
+    phase: Phase
+    t: i32
+    clock: i32
+    ticks: i32
+    rng: u32
+    prev: u32
+    paused: bool
+    stage: i32
+    rows: i32
+    map: Vec<u8>
+    p: Player
+    foes: Vec<Foe>
+    shots: Vec<Shot>
+    pellets: Vec<Shot>
+    gems: Vec<Gem>
+    bits: Vec<Bit>
+    pops: Vec<Pop>
+    boss: Boss
+    cam: f32
+    shake: f32
+    stop: i32
+    combo: i32
+    best_combo: i32
+    kills: i32
+    score: i32
+    best: i32
+    record: bool
+    blood: i32
+    perks: [i32; 10]
+    offers: [i32; 3]
+    pick: i32
+    synth: Synth
+}
+
+pub fn new_player() -> Player {
+    Player {
+        x: 88.0, y: 20.0, vx: 0.0, vy: 0.0
+        face: 1, ground: false, jumping: false
+        hp: 4, max_hp: 4, ammo: 8, max_ammo: 8
+        cool: 0, inv: 0, coyote: 0, buffer: 0, run: 0.0, flash: 0
+    }
+}
+
+pub fn no_boss() -> Boss { Boss { on: false, x: 0.0, y: 0.0, hp: 0, t: 0, hurt: 0, dying: 0 } }
+
+pub fn new_game(seed: u32) -> Game {
+    Game {
+        phase: .Title, t: 0, clock: 0, ticks: 0
+        rng: seed | 1, prev: 0, paused: false
+        stage: 0, rows: 0, map: Vec.new()
+        p: new_player()
+        foes: Vec.new(), shots: Vec.new(), pellets: Vec.new()
+        gems: Vec.new(), bits: Vec.new(), pops: Vec.new()
+        boss: no_boss()
+        cam: 0.0, shake: 0.0, stop: 0
+        combo: 0, best_combo: 0, kills: 0, score: 0, best: 0, record: false, blood: 0
+        perks: [0; 10], offers: [0, 1, 2], pick: 1
+        synth: Synth { voices: Vec.new(), left: 0.0, step: 0 }
+    }
+}
+
+// ── Small helpers ──────────────────────────────────────────────────────────
+
+/// xorshift32.
+pub fn next(mut g: Game) -> u32 {
+    let r = g.rng
+    r = r ^ (r << 13)
+    r = r ^ (r >> 17)
+    r = r ^ (r << 5)
+    g.rng = r
+    r
+}
+
+/// A number in `0..n`.
+pub fn roll(mut g: Game, n: i32) -> i32 { (next(mut g) % n.to_u32()).to_i32() }
+
+/// A number in `-1.0..1.0`.
+pub fn jitter(mut g: Game) -> f32 { (next(mut g) % 2001).to_f32() / 1000.0 - 1.0 }
+
+pub fn fl(x: f32) -> i32 { std.f32.floor(x).to_i32() }
+pub fn fabs(x: f32) -> f32 { std.f32.abs(x) }
+pub fn clampf(x: f32, lo: f32, hi: f32) -> f32 { std.f32.max(lo, std.f32.min(hi, x)) }
+pub fn mini(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
+pub fn maxi(a: i32, b: i32) -> i32 { if a > b { a } else { b } }
+pub fn absi(a: i32) -> i32 { if a < 0 { 0 - a } else { a } }
+
+/// A stable hash of a grid position, for textures.
+@overflow(wrap)
+pub fn hash2(x: i32, y: i32) -> u32 {
+    let h = x.to_u32() * 374761393 + y.to_u32() * 668265263
+    h = (h ^ (h >> 13)) * 1274126177
+    h ^ (h >> 16)
+}

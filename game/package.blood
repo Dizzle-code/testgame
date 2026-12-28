@@ -1,0 +1,9 @@
+/// ADERLASS: a pixel-art shaft faller. Freestanding WebAssembly, no host imports.
+Package {
+    name: "aderlass"
+    src: "."
+    entry: "aderlass.root"
+    deps: []
+    caps: []
+    ffi: Ffi { symbols: ["g_*"] }
+}

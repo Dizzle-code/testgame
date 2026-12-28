@@ -1,0 +1,609 @@
+namespace aderlass
+
+fn pop(mut g: Game, x: f32, y: f32, color: u32, move s: str) {
+    g.pops.push(Pop { x, y, life: 55, color: rgb(color), text: move s })
+}
+
+fn burst(mut g: Game, x: f32, y: f32, n: i32, color: u32, speed: f32) {
+    if g.bits.len() > 500 { return }
+    for i in 0..n {
+        let vx = jitter(mut g) * speed
+        let vy = jitter(mut g) * speed - speed * 0.35
+        let life = 16 + roll(mut g, 24)
+        g.bits.push(Bit { x, y, vx, vy, life, color: rgb(color), heavy: i % 3 != 0 })
+    }
+}
+
+fn drops(mut g: Game, x: f32, y: f32, n: i32) {
+    for _ in 0..n {
+        let vx = jitter(mut g) * 1.6
+        let vy = jitter(mut g) - 1.6
+        g.gems.push(Gem { x, y, vx, vy, life: 420 })
+    }
+}
+
+fn heal(mut g: Game) {
+    let (x, y) = (g.p.x, g.p.y)
+    if g.p.hp < g.p.max_hp {
+        g.p.hp += 1
+        pop(mut g, x, y - 12.0, 0x58ff90, "+1 HERZ")
+    } else {
+        g.score += 250
+        pop(mut g, x, y - 12.0, 0xffd860, "+250")
+    }
+    sfx_heal(mut g)
+}
+
+pub fn start_run(mut g: Game, stage: i32) {
+    g.p = new_player()
+    g.stage = stage
+    g.score = 0
+    g.kills = 0
+    g.best_combo = 0
+    g.blood = 0
+    g.ticks = 0
+    g.record = false
+    g.perks = [0; 10]
+    enter(mut g)
+}
+
+fn enter(mut g: Game) {
+    build_stage(mut g)
+    g.phase = .Play
+    g.t = 0
+    g.shake = 0.0
+    g.stop = 0
+    sfx_start(mut g)
+}
+
+fn finish(mut g: Game, phase: Phase) {
+    g.phase = phase
+    g.t = 0
+    g.record = g.score > g.best
+    if g.record { g.best = g.score }
+}
+
+/// One tick, 60 per second. `keys` holds the input bits.
+pub fn tick(mut g: Game, keys: u32) {
+    let fresh = keys & (g.prev ^ 0xffffffff)
+    g.prev = keys
+    if fresh & PAUSE != 0 && g.phase == .Play { g.paused = !g.paused }
+    if g.paused {
+        if fresh & ACT != 0 { g.paused = false }
+        return
+    }
+    g.clock += 1
+    g.t += 1
+    match g.phase {
+        .Title => { if g.t > 15 && fresh & ACT != 0 { start_run(mut g, 0) } }
+        .Play => {
+            if g.stop > 0 { g.stop -= 1 } else { play(mut g, keys, fresh) }
+        }
+        .Shop => shop(mut g, fresh)
+        .Dead => {
+            bits(mut g)
+            if g.t > 50 && fresh & ACT != 0 { start_run(mut g, 0) }
+        }
+        .Won => {
+            if g.t > 120 && fresh & ACT != 0 {
+                g.phase = .Title
+                g.t = 0
+            }
+        }
+    }
+}
+
+fn shop(mut g: Game, fresh: u32) {
+    if fresh & LEFT != 0 { g.pick = (g.pick + 2) % 3; sfx_blip(mut g) }
+    if fresh & RIGHT != 0 { g.pick = (g.pick + 1) % 3; sfx_blip(mut g) }
+    if g.t < 25 || fresh & ACT == 0 { return }
+    let k = g.offers[g.pick.to_u64()].to_u64()
+    g.perks[k] += 1
+    if k == P_AMMO { g.p.max_ammo += 4 }
+    if k == P_HEART {
+        g.p.max_hp += 1
+        g.p.hp = g.p.max_hp
+    }
+    g.stage += 1
+    enter(mut g)
+}
+
+fn open_shop(mut g: Game) {
+    g.phase = .Shop
+    g.t = 0
+    g.pick = 1
+    let n: u64 = 0
+    while n < 3 {
+        let k = roll(mut g, 10)
+        let taken = g.perks[k.to_u64()] > 0 && k.to_u64() != P_AMMO && k.to_u64() != P_HEART && k.to_u64() != P_RAGE
+        for i in 0..n { if g.offers[i] == k { taken = true } }
+        if !taken {
+            g.offers[n] = k
+            n += 1
+        }
+    }
+    sfx_heal(mut g)
+}
+
+fn play(mut g: Game, keys: u32, fresh: u32) {
+    g.ticks += 1
+    g.shake = g.shake * 0.86
+    hero(mut g, keys, fresh)
+    shots(mut g)
+    foes(mut g)
+    if g.boss.on { boss(mut g) }
+    pellets(mut g)
+    gems(mut g)
+    bits(mut g)
+    for p in mut g.pops { p.life -= 1; p.y -= 0.4 }
+    g.pops.retain { p => p.life > 0 }
+
+    let limit = (g.rows * TILE - H).to_f32()
+    let goal = clampf(g.p.y - 92.0 + g.p.vy * 6.0, 0.0, limit)
+    g.cam += (goal - g.cam) * 0.16
+
+    if g.phase == .Play && g.p.hp <= 0 {
+        let (x, y) = (g.p.x, g.p.y)
+        burst(mut g, x, y, 60, 0xe83048, 3.4)
+        burst(mut g, x, y, 20, 0xf4f0ff, 2.4)
+        sfx_die(mut g)
+        finish(mut g, .Dead)
+    }
+    if g.phase == .Play && g.p.y > (g.rows * TILE + 12).to_f32() {
+        g.score += 500 + g.stage * 250
+        open_shop(mut g)
+    }
+}
+
+// ── Player ─────────────────────────────────────────────────────────────────
+
+fn hits_wall(g: Game, x: f32, y: f32) -> bool {
+    let c0 = fl((x - 3.0) / 8.0)
+    let c1 = fl((x + 2.9) / 8.0)
+    let r = fl((y - 5.0) / 8.0)
+    let r1 = fl((y + 4.9) / 8.0)
+    while r <= r1 {
+        if solid(tile(g, c0, r)) || solid(tile(g, c1, r)) { return true }
+        r += 1
+    }
+    false
+}
+
+fn hero(mut g: Game, keys: u32, fresh: u32) {
+    let p: Player = g.p
+    let dir: f32 = 0.0
+    if keys & LEFT != 0 { dir -= 1.0 }
+    if keys & RIGHT != 0 { dir += 1.0 }
+    if dir != 0.0 {
+        p.vx = clampf(p.vx + dir * 0.32, -1.75, 1.75)
+        p.face = if dir > 0.0 { 1 } else { -1 }
+        p.run += 0.18
+    } else {
+        p.vx = p.vx * 0.72
+        p.run = 0.0
+    }
+    if p.inv > 0 { p.inv -= 1 }
+    if p.cool > 0 { p.cool -= 1 }
+    if p.flash > 0 { p.flash -= 1 }
+    if p.coyote > 0 { p.coyote -= 1 }
+    if p.buffer > 0 { p.buffer -= 1 }
+    if p.ground { p.coyote = 5 }
+    if fresh & ACT != 0 { p.buffer = 6 }
+
+    let held = keys & ACT != 0
+    let jumped = false
+    if p.buffer > 0 && p.coyote > 0 {
+        p.vy = -3.3
+        p.coyote = 0
+        p.buffer = 0
+        p.ground = false
+        p.jumping = true
+        jumped = true
+        // Shooting needs a new press, so a held jump stays a jump.
+        p.cool = 9999
+    }
+    if !held {
+        if p.jumping && p.vy < -1.2 { p.vy = -1.2 }
+        p.jumping = false
+        if p.cool > 100 { p.cool = 0 }
+    }
+    p.vy = std.f32.min(p.vy + 0.16, 3.7)
+    if held && !p.ground && p.ammo <= 0 && g.perks[P_WINGS] > 0 { p.vy = std.f32.min(p.vy, 1.1) }
+
+    if jumped { sfx_jump(mut g) }
+    if held && !p.ground && !jumped && p.cool == 0 {
+        if p.ammo > 0 {
+            p.ammo -= 1
+            p.cool = if g.perks[P_RAPID] > 0 { 5 } else { 8 }
+            p.vy = std.f32.min(p.vy * 0.2, -0.55)
+            p.flash = 4
+            g.shake = std.f32.max(g.shake, 1.2)
+            g.shots.push(Shot { x: p.x, y: p.y + 6.0, vx: 0.0, vy: 6.0, life: 26 })
+            if g.perks[P_SPREAD] > 0 {
+                g.shots.push(Shot { x: p.x - 2.0, y: p.y + 6.0, vx: -1.8, vy: 5.4, life: 20 })
+                g.shots.push(Shot { x: p.x + 2.0, y: p.y + 6.0, vx: 1.8, vy: 5.4, life: 20 })
+            }
+            sfx_shot(mut g)
+        } else if fresh & ACT != 0 {
+            p.cool = 8
+            sfx_empty(mut g)
+        }
+    }
+
+    // Move sideways, then up or down. Speeds stay below one tile per tick.
+    let nx = p.x + p.vx
+    if hits_wall(g, nx, p.y) { p.vx = 0.0 } else { p.x = nx }
+    let was = p.ground
+    p.ground = false
+    let ny = p.y + p.vy
+    if p.vy > 0.0 {
+        let foot = p.y + 5.0
+        let r = fl((ny + 5.0) / 8.0)
+        let top = (r * TILE).to_f32()
+        let a = tile(g, fl((p.x - 3.0) / 8.0), r)
+        let b = tile(g, fl((p.x + 2.9) / 8.0), r)
+        let floor = solid(a) || solid(b) || ((a == SKIN || b == SKIN) && foot <= top + 0.01)
+        if floor {
+            p.y = top - 5.0
+            if !was && p.vy > 2.0 { burst(mut g, p.x, top, 5, 0x8478b0, 0.9) }
+            p.vy = 0.0
+            p.ground = true
+            p.jumping = false
+        } else { p.y = ny }
+    } else if hits_wall(g, p.x, ny) { p.vy = 0.0 } else { p.y = ny }
+
+    if p.ground {
+        if p.ammo < p.max_ammo {
+            p.ammo = p.max_ammo
+            if !was { sfx_land(mut g) }
+        }
+        g.p = p
+        cash_combo(mut g)
+        return
+    }
+    g.p = p
+}
+
+/// Touching ground ends a combo and pays it out.
+fn cash_combo(mut g: Game) {
+    let n = g.combo
+    g.combo = 0
+    if n < 5 { return }
+    let bonus = n * n * 5
+    g.score += bonus
+    let (x, y) = (g.p.x, g.p.y)
+    pop(mut g, x, y - 16.0, 0xffd860, "COMBO +$bonus")
+    drops(mut g, x, y - 6.0, mini(n, 14))
+    if n >= 12 { heal(mut g) } else { sfx_heal(mut g) }
+}
+
+fn hurt(mut g: Game, from: f32) {
+    if g.p.inv > 0 { return }
+    g.p.hp -= 1
+    g.p.inv = 95
+    g.p.vx = if g.p.x < from { -2.2 } else { 2.2 }
+    g.p.vy = -1.8
+    g.shake = 7.0
+    g.stop = 7
+    let (x, y) = (g.p.x, g.p.y)
+    burst(mut g, x, y, 22, 0xe83048, 2.2)
+    sfx_hurt(mut g)
+}
+
+fn bounce(mut g: Game, vy: f32) {
+    g.p.vy = vy
+    g.p.jumping = false
+    g.p.ammo = g.p.max_ammo
+}
+
+// ── Shots and foes ─────────────────────────────────────────────────────────
+
+fn shots(mut g: Game) {
+    let dmg = 1 + g.perks[P_RAGE]
+    let i: u64 = 0
+    while i < g.shots.len() {
+        let s: Shot = g.shots[i]
+        s.x += s.vx
+        s.y += s.vy
+        s.life -= 1
+        let (c, r) = (fl(s.x / 8.0), fl(s.y / 8.0))
+        let t = tile(g, c, r)
+        if solid(t) {
+            s.life = 0
+            if t == CLOT || t == ORE { smash(mut g, c, r) } else { burst(mut g, s.x, s.y - 4.0, 4, 0xffd860, 1.2) }
+        }
+        let j: u64 = 0
+        while j < g.foes.len() && s.life > 0 {
+            let f: Foe = g.foes[j]
+            if f.hp > 0 && fabs(f.x - s.x) < 8.0 && fabs(f.y - s.y) < 8.0 {
+                f.hp -= dmg
+                f.hurt = 5
+                f.vy += 0.5
+                g.foes[j] = f
+                burst(mut g, s.x, s.y, 4, 0xf4f0ff, 1.3)
+                if f.hp <= 0 { slay(mut g, f) } else { sfx_hit(mut g) }
+                if g.perks[P_PIERCE] == 0 { s.life = 0 }
+            }
+            j += 1
+        }
+        if s.life > 0 && g.boss.on && g.boss.dying == 0 && on_heart(g, s.x, s.y) {
+            s.life = 0
+            wound(mut g, dmg)
+            burst(mut g, s.x, s.y, 5, 0xff6070, 1.6)
+        }
+        g.shots[i] = s
+        i += 1
+    }
+    g.shots.retain { s => s.life > 0 }
+}
+
+fn smash(mut g: Game, c: i32, r: i32) {
+    let ore = tile(g, c, r) == ORE
+    put(mut g, c, r, AIR)
+    let (x, y) = ((c * TILE + 4).to_f32(), (r * TILE + 4).to_f32())
+    burst(mut g, x, y, 7, if ore { 0xffd860 } else { 0x902040 }, 1.5)
+    if ore { drops(mut g, x, y, 6) }
+    sfx_smash(mut g)
+}
+
+fn slay(mut g: Game, f: Foe) {
+    g.kills += 1
+    g.combo += 1
+    if g.combo > g.best_combo { g.best_combo = g.combo }
+    let base = match f.kind { .Leech => 20, .Cell => 25, .Antibody => 50, .Eye => 60 }
+    g.score += base * mini(g.combo, 10)
+    g.stop = 3
+    g.shake = std.f32.max(g.shake, 3.0)
+    let color: u32 = match f.kind { .Leech => 0x58c878, .Cell => 0xf4f0ff, .Antibody => 0xf08030, .Eye => 0xd060c8 }
+    burst(mut g, f.x, f.y, 18, color, 2.3)
+    burst(mut g, f.x, f.y, 8, 0xe83048, 1.8)
+    drops(mut g, f.x, f.y, 2 + base / 25)
+    if g.combo >= 3 {
+        let n = g.combo
+        pop(mut g, f.x, f.y - 8.0, 0xffffff, "$n X")
+    }
+    if g.perks[P_FANG] > 0 && g.kills % 10 == 0 { heal(mut g) }
+    sfx_kill(mut g)
+}
+
+fn foes(mut g: Game) {
+    let (px, py) = (g.p.x, g.p.y)
+    let i: u64 = 0
+    while i < g.foes.len() {
+        let f: Foe = g.foes[i]
+        if f.y < g.cam - 90.0 { f.hp = 0 }
+        if f.hp > 0 && f.y < g.cam + 300.0 {
+            f.t += 1
+            if f.hurt > 0 { f.hurt -= 1 }
+            match f.kind {
+                .Leech => crawl(g, mut f)
+                .Cell => chase(g, mut f, 0.022, 0.75)
+                .Antibody => chase(g, mut f, 0.012, 0.5)
+                .Eye => {
+                    f.vx = std.f32.sin(f.t.to_f32() * 0.03) * 0.5
+                    f.vy = std.f32.sin(f.t.to_f32() * 0.05) * 0.25
+                    drift(g, mut f)
+                    if f.t % 130 == 0 && fabs(py - f.y) < 150.0 { aim(mut g, f.x, f.y, 1.25) }
+                }
+            }
+            g.foes[i] = f
+            let dx = fabs(px - f.x)
+            let dy = fabs(py - f.y)
+            if dx < 8.5 && dy < 9.5 && g.p.hp > 0 { touch(mut g, i) }
+        } else { g.foes[i] = f }
+        i += 1
+    }
+    g.foes.retain { f => f.hp > 0 }
+}
+
+/// The player overlaps foe `i`: a stomp from above, otherwise a hit.
+fn touch(mut g: Game, i: u64) {
+    let f: Foe = g.foes[i]
+    let above = g.p.y + 1.0 < f.y && g.p.vy > -0.6
+    if !above || f.kind == .Antibody {
+        hurt(mut g, f.x)
+        return
+    }
+    f.hp = 0
+    g.foes[i] = f
+    bounce(mut g, -3.1)
+    slay(mut g, f)
+    if g.perks[P_BOOTS] == 0 { return }
+    g.shake = 6.0
+    burst(mut g, f.x, f.y, 26, 0xffd860, 3.5)
+    let j: u64 = 0
+    while j < g.foes.len() {
+        let o: Foe = g.foes[j]
+        if o.hp > 0 && fabs(o.x - f.x) < 48.0 && fabs(o.y - f.y) < 48.0 {
+            o.hp -= 4
+            o.hurt = 6
+            g.foes[j] = o
+            if o.hp <= 0 { slay(mut g, o) }
+        }
+        j += 1
+    }
+}
+
+fn crawl(g: Game, mut f: Foe) {
+    let ahead = f.x + (if f.vx > 0.0 { 6.0 } else { -6.0 })
+    let (c, r) = (fl(ahead / 8.0), fl(f.y / 8.0))
+    let floor = tile(g, fl(f.x / 8.0), r + 1)
+    if floor == AIR {
+        f.vy = std.f32.min(f.vy + 0.16, 3.0)
+        f.y += f.vy
+        return
+    }
+    f.vy = 0.0
+    f.y = (r * TILE + 4).to_f32()
+    if solid(tile(g, c, r)) || tile(g, c, r + 1) == AIR { f.vx = 0.0 - f.vx } else { f.x += f.vx }
+}
+
+fn chase(g: Game, mut f: Foe, pull: f32, top: f32) {
+    let (dx, dy) = (g.p.x - f.x, g.p.y - f.y)
+    if fabs(dy) < 140.0 {
+        f.vx = clampf(f.vx + (if dx > 0.0 { pull } else { 0.0 - pull }), 0.0 - top, top)
+        f.vy = clampf(f.vy + (if dy > 0.0 { pull } else { 0.0 - pull }), 0.0 - top, top)
+    }
+    drift(g, mut f)
+}
+
+fn drift(g: Game, mut f: Foe) {
+    let nx = f.x + f.vx
+    let ny = f.y + f.vy + std.f32.sin(f.t.to_f32() * 0.08) * 0.2
+    if solid(tile(g, fl(nx / 8.0), fl(f.y / 8.0))) { f.vx = f.vx * -0.8 } else { f.x = nx }
+    if solid(tile(g, fl(f.x / 8.0), fl(ny / 8.0))) { f.vy = f.vy * -0.8 } else { f.y = ny }
+}
+
+fn aim(mut g: Game, x: f32, y: f32, speed: f32) {
+    let (dx, dy) = (g.p.x - x, g.p.y - y)
+    let d = std.f32.max(1.0, std.f32.sqrt(dx * dx + dy * dy))
+    g.pellets.push(Shot { x, y, vx: dx / d * speed, vy: dy / d * speed, life: 260 })
+    sfx_spit(mut g)
+}
+
+fn pellets(mut g: Game) {
+    let i: u64 = 0
+    while i < g.pellets.len() {
+        let s: Shot = g.pellets[i]
+        s.x += s.vx
+        s.y += s.vy
+        s.life -= 1
+        if solid(tile(g, fl(s.x / 8.0), fl(s.y / 8.0))) { s.life = 0 }
+        if fabs(s.x - g.p.x) < 5.0 && fabs(s.y - g.p.y) < 6.5 && g.p.inv == 0 {
+            s.life = 0
+            hurt(mut g, s.x)
+        }
+        g.pellets[i] = s
+        i += 1
+    }
+    g.pellets.retain { s => s.life > 0 }
+}
+
+// ── The heart ──────────────────────────────────────────────────────────────
+
+/// Whether a point lies on the heart's body.
+pub fn on_heart(g: Game, x: f32, y: f32) -> bool {
+    let u = (x - g.boss.x) / 25.0
+    let v = (y - g.boss.y) / 19.0
+    u * u + v * v < 1.0
+}
+
+fn wound(mut g: Game, dmg: i32) {
+    g.boss.hp -= dmg
+    g.boss.hurt = 5
+    g.score += 10 * dmg
+    sfx_hit(mut g)
+    if g.boss.hp <= 0 && g.boss.dying == 0 {
+        g.boss.dying = 1
+        g.pellets.clear()
+        for f in mut g.foes { f.hp = 0 }
+        g.score += 5000
+        sfx_die(mut g)
+    }
+}
+
+/// Ticks between two volleys.
+pub fn boss_beat(g: Game) -> i32 { if g.boss.hp * 2 < BOSS_HP { 130 } else { 175 } }
+
+fn boss(mut g: Game) {
+    let (bx, by) = (g.boss.x, g.boss.y)
+    if g.boss.dying > 0 {
+        g.boss.dying += 1
+        g.p.inv = 10
+        g.shake = 5.0
+        if g.boss.dying % 6 == 0 {
+            let x = bx + jitter(mut g) * 24.0
+            let y = by + jitter(mut g) * 18.0
+            burst(mut g, x, y, 22, 0xe83048, 3.0)
+            sfx_smash(mut g)
+        }
+        if g.boss.dying > 170 {
+            g.score += maxi(0, 6000 - g.ticks / 6)
+            sfx_heal(mut g)
+            finish(mut g, .Won)
+        }
+        return
+    }
+    if g.boss.hurt > 0 { g.boss.hurt -= 1 }
+    // It wakes once the player drops into the chamber.
+    if g.p.y < 150.0 { return }
+    g.boss.t += 1
+    let t = g.boss.t
+    let rage = g.boss.hp * 2 < BOSS_HP
+    let beat = boss_beat(g)
+    if t % beat == 0 {
+        let n: i32 = if rage { 9 } else { 7 }
+        let turn = jitter(mut g) * 0.3
+        for i in 0..n {
+            // A fan over the upper half.
+            let a = 3.1416 + 3.1416 * (i.to_f32() + 0.5) / n.to_f32() + turn
+            let (s, c) = std.f32.sin_cos(a)
+            g.pellets.push(Shot { x: bx + c * 20.0, y: by + s * 16.0, vx: c * 1.15, vy: s * 1.15, life: 260 })
+        }
+        g.shake = std.f32.max(g.shake, 3.0)
+        sfx_spit(mut g)
+    }
+    if t % 240 == 90 && g.foes.len() < 4 {
+        let kind: Kind = if rage && t % 480 == 90 { .Antibody } else { .Cell }
+        let side: f32 = if roll(mut g, 2) == 0 { 20.0 } else { 156.0 }
+        g.foes.push(Foe { kind, x: side, y: by - 150.0, vx: 0.0, vy: 0.0, hp: 3, t: 0, hurt: 0 })
+    }
+    let (px, py) = (g.p.x, g.p.y)
+    if on_heart(g, px, py + 5.0) || on_heart(g, px, py) {
+        if g.p.vy >= 0.0 && py < by - 3.0 {
+            wound(mut g, 5)
+            bounce(mut g, -3.6)
+            g.shake = 4.0
+            burst(mut g, px, py + 5.0, 12, 0xff6070, 2.0)
+        } else { hurt(mut g, bx) }
+    }
+}
+
+// ── Drops and particles ────────────────────────────────────────────────────
+
+fn gems(mut g: Game) {
+    let reach: f32 = if g.perks[P_MAGNET] > 0 { 90.0 } else { 30.0 }
+    let i: u64 = 0
+    while i < g.gems.len() {
+        let d: Gem = g.gems[i]
+        let (dx, dy) = (g.p.x - d.x, g.p.y - d.y)
+        let dist = std.f32.sqrt(dx * dx + dy * dy)
+        d.life -= 1
+        d.vy = std.f32.min(d.vy + 0.1, 2.4)
+        if dist < reach && d.life < 405 {
+            d.vx = d.vx * 0.8 + dx / (dist + 1.0) * 0.9
+            d.vy = d.vy * 0.8 + dy / (dist + 1.0) * 0.9
+        }
+        let nx = d.x + d.vx
+        let ny = d.y + d.vy
+        if solid(tile(g, fl(nx / 8.0), fl(d.y / 8.0))) { d.vx = d.vx * -0.6 } else { d.x = nx }
+        if tile(g, fl(d.x / 8.0), fl(ny / 8.0)) != AIR {
+            d.vy = d.vy * -0.45
+            d.vx = d.vx * 0.8
+        } else { d.y = ny }
+        if dist < 9.0 && d.life < 405 {
+            d.life = 0
+            g.score += 5
+            g.blood += 1
+            if g.blood >= 50 {
+                g.blood = 0
+                heal(mut g)
+            } else { sfx_gem(mut g) }
+        }
+        g.gems[i] = d
+        i += 1
+    }
+    let top = g.cam - 60.0
+    g.gems.retain { d => d.life > 0 && d.y > top }
+}
+
+fn bits(mut g: Game) {
+    for b in mut g.bits {
+        b.x += b.vx
+        b.y += b.vy
+        if b.heavy { b.vy += 0.09 }
+        b.vx = b.vx * 0.97
+        b.life -= 1
+    }
+    g.bits.retain { b => b.life > 0 }
+}

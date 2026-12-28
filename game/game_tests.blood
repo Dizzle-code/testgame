@@ -1,0 +1,144 @@
+namespace aderlass
+
+fn run_ticks(mut g: Game, keys: u32, n: i32) { for _ in 0..n { tick(mut g, keys) } }
+
+test "the action key starts a run" {
+    let g = new_game(7)
+    run_ticks(mut g, 0, 20)
+    tick(mut g, ACT)
+    assert g.phase == .Play
+    assert g.p.hp == 4
+}
+
+test "every stage can be left at the bottom or holds the boss" {
+    let g = new_game(99)
+    for stage: i32 in 0..5 {
+        start_run(mut g, stage)
+        if stage == BOSS_STAGE {
+            assert g.boss.on
+            assert solid(tile(g, 11, g.rows - 1))
+        } else {
+            for r in 0..g.rows {
+                // Bone and flesh can't be broken, so some column must stay passable.
+                let open = false
+                for c in 0..COLS { if tile(g, c, r) != FLESH && tile(g, c, r) != BONE { open = true } }
+                assert open
+            }
+            assert !solid(tile(g, 11, g.rows - 1))
+        }
+    }
+}
+
+test "a stomp kills a cell, refills ammo and bounces" {
+    let g = new_game(5)
+    start_run(mut g, 0)
+    g.foes.clear()
+    g.p.y = 60.0
+    g.p.vy = 1.0
+    g.p.ammo = 1
+    g.foes.push(Foe { kind: .Cell, x: 88.0, y: 67.0, vx: 0.0, vy: 0.0, hp: 2, t: 0, hurt: 0 })
+    tick(mut g, 0)
+    assert g.kills == 1
+    assert g.p.ammo == g.p.max_ammo
+    assert g.p.vy < 0.0
+    assert g.p.hp == 4
+}
+
+test "an antibody can't be stomped" {
+    let g = new_game(5)
+    start_run(mut g, 0)
+    g.foes.clear()
+    g.p.inv = 0
+    g.p.y = 60.0
+    g.foes.push(Foe { kind: .Antibody, x: 88.0, y: 67.0, vx: 0.0, vy: 0.0, hp: 2, t: 0, hurt: 0 })
+    tick(mut g, 0)
+    assert g.kills == 0
+    assert g.p.hp == 3
+}
+
+test "shots brake the fall and use ammo" {
+    let g = new_game(3)
+    start_run(mut g, 0)
+    run_ticks(mut g, 0, 15)
+    assert g.p.vy > 1.0
+    tick(mut g, ACT)
+    assert g.p.vy < 0.0
+    assert g.p.ammo == g.p.max_ammo - 1
+}
+
+test "landing pays out a combo" {
+    let g = new_game(3)
+    start_run(mut g, 0)
+    g.combo = 6
+    for c in 0..COLS { put(mut g, c, 8, SKIN) }
+    run_ticks(mut g, 0, 60)
+    assert g.p.ground
+    assert g.combo == 0
+    assert g.score >= 180
+}
+
+test "pause freezes the run" {
+    let g = new_game(3)
+    start_run(mut g, 0)
+    tick(mut g, PAUSE)
+    let y = g.p.y
+    run_ticks(mut g, 0, 30)
+    assert g.paused
+    assert g.p.y == y
+    tick(mut g, PAUSE)
+    assert !g.paused
+}
+
+test "sprites and glyphs have even rows" {
+    for g in GLYPHS { assert g.len() == 25 }
+    assert CHARS.len() == GLYPHS.len()
+    for icon in ICONS { for r in icon { assert r.len() == 9 } }
+    for r in HERO_STAND { assert r.len() == 10 }
+    for r in HERO_RUN { assert r.len() == 10 }
+    for r in HERO_FALL { assert r.len() == 10 }
+    for r in LEECH_A { assert r.len() == 12 }
+    for r in LEECH_B { assert r.len() == 12 }
+    for r in CELL_A { assert r.len() == 12 }
+    for r in CELL_B { assert r.len() == 12 }
+    for r in ANTIBODY { assert r.len() == 13 }
+    for r in EYE { assert r.len() == 11 }
+}
+
+test "all texts fit the screen" {
+    for i in 0..PERKS {
+        assert text_width(PERK_NAMES[i], 1) < W
+        assert text_width(PERK_LINE1[i], 1) < W
+        assert text_width(PERK_LINE2[i], 1) < W
+    }
+    assert text_width("DU BIST SEHR, SEHR SATT.", 1) < W
+}
+
+test "sound stays in range" {
+    let g = new_game(3)
+    start_run(mut g, 0)
+    let out = Vec.filled<f32>(48000, 0.0)
+    render_audio(mut g, mut out, 48000.0)
+    let loud = false
+    for s in out {
+        assert s >= -1.7 && s <= 1.7
+        if s > 0.05 { loud = true }
+    }
+    assert loud
+}
+
+test "drawing survives a very long session" {
+    let g = new_game(3)
+    let fb = Vec.filled<u32>((W * H).to_u64(), 0)
+    g.clock = 200000000
+    for stage: i32 in 0..5 {
+        start_run(mut g, stage)
+        run_ticks(mut g, 0, 30)
+        draw(mut g, mut fb)
+    }
+    for phase in [Phase.Title, Phase.Shop, Phase.Dead, Phase.Won] {
+        g.phase = phase
+        g.t = 200
+        draw(mut g, mut fb)
+    }
+    assert g.clock > 200000000
+}
